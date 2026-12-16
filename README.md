@@ -4,10 +4,11 @@ A gym rest timer for Wear OS. The target device is a Xiaomi Watch 5. Package: `c
 
 ## Behavior
 - One dark screen. At the top is the set counter (`-1`, `Sets: N`, `↺` reset). In the middle is the countdown ring, with the presets **60s / 90s / 120s** stacked vertically beside it (default 120s). At the bottom are ▶/|| and Reset.
-- **On finish:** vibrate once, `Sets += 1`, reset to the selected duration and show "ready". The counter goes up only when the timer finishes, never on start.
+- **On finish:** vibrate (a double pulse: 300 ms on, 200 ms off, 300 ms on), `Sets += 1`, reset to the selected duration and show "ready". The counter goes up only when the timer finishes, never on start.
 - Picking a preset while paused resets to "ready" with the new duration. Presets are disabled while the timer runs.
 - **Reliability:** the finish comes from a one-shot exact alarm (`AlarmManager`), so it still fires when the screen sleeps or the app is swiped away. The receiver uses `goAsync()` with an IO coroutine. Running it on the main thread caused an ANR earlier.
-- Finishing is idempotent (`TimerStore.finishIfActive`). The alarm receiver and the app reopening can both see the finish, but it is counted once.
+- Finishing is idempotent (`TimerStore.finishIfActive`). The alarm receiver, the on-screen ticker and the app reopening can all see the finish, but it is counted once.
+- **Vibration belongs to the alarm receiver alone.** It vibrates every time the alarm fires on time (at most 60 s late), whether or not it was the path that counted the set. Pause, reset and preset changes cancel the alarm, so a fired alarm always means the current run ended. The vibration uses `USAGE_ALARM`. Don't move it back to "whoever wins `finishIfActive`": the on-screen ticker usually wins by a few ms, and its own store write makes the collector cancel the ticker before it can vibrate. That bug made the watch go silent.
 - **Energy:** no network, sensors, wake locks or background service. The 1s ticker runs only while the screen is visible.
 - **Persistence:** DataStore stores the selected duration, the counter, `endTimeMillis` and the remaining seconds at pause.
 
@@ -36,9 +37,9 @@ adb shell am start -n com.sebastianpitur.wearresttimer/.MainActivity [--ei test_
 
 ## Status
 - Emulator: all 9 E2E tests pass. With the app in the background, the timer still finishes and there is no ANR. Manual checks of ↺, pause→preset→resume and the vertical preset layout pass.
-- **Not yet tested on the real Xiaomi Watch 5:** haptics, exact-alarm permission behavior, finishing after sleep or swipe-away, reopening while running or after a finish, and how easy ↺ and the presets are to hit.
+- Xiaomi Watch 5 (Android 16 / Wear OS 6): the exact alarm fires on time, and the finish vibrates with the screen on and with it off (checked in `dumpsys vibrator_manager`).
+- **Not yet tested on the real watch:** finishing after swipe-away, reopening while running or after a finish, and how easy ↺ and the presets are to hit.
 
 ## Next steps
-1. Sideload to the watch and run the checks above.
-2. If the watch blocks exact alarms, fall back to `setAlarmClock()` or prompt for the permission.
-3. Polish the UX after the device test: button sizes, haptic strength, maybe an ambient mode.
+1. Run the remaining device checks above.
+2. Polish the UX: button sizes, haptic strength if the double pulse still feels weak, maybe an ambient mode.
