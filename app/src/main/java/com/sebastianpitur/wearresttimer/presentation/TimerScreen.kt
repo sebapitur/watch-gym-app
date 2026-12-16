@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -56,43 +57,48 @@ fun TimerScreen(viewModel: TimerViewModel) {
 
             Spacer(modifier = Modifier.height(3.dp))
 
-            Box(
-                modifier = Modifier.size(92.dp),
-                contentAlignment = Alignment.Center,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             ) {
-                CircularProgressIndicator(
-                    progress = progress,
-                    modifier = Modifier.fillMaxSize(),
-                    startAngle = 295f,
-                    endAngle = 245f,
-                    strokeWidth = 5.dp,
-                    indicatorColor = MaterialTheme.colors.primary,
-                    trackColor = Color(0xFF2A2A2A),
-                )
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = formatTime(remaining),
-                        fontSize = 24.sp,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.testTag("timeText"),
+                Spacer(modifier = Modifier.width(40.dp))
+
+                Box(
+                    modifier = Modifier.size(110.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        progress = progress,
+                        modifier = Modifier.fillMaxSize(),
+                        startAngle = 295f,
+                        endAngle = 245f,
+                        strokeWidth = 5.dp,
+                        indicatorColor = MaterialTheme.colors.primary,
+                        trackColor = Color(0xFF2A2A2A),
                     )
-                    Text(
-                        text = if (state.isRunning) "resting" else "ready",
-                        fontSize = 9.sp,
-                        color = Color(0xFFB0B0B0),
-                        modifier = Modifier.testTag("statusText"),
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = formatTime(remaining),
+                            fontSize = 28.sp,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("timeText"),
+                        )
+                        Text(
+                            text = if (state.isRunning) "resting" else "ready",
+                            fontSize = 9.sp,
+                            color = Color(0xFFB0B0B0),
+                            modifier = Modifier.testTag("statusText"),
+                        )
+                    }
                 }
+
+                PresetsColumn(
+                    selected = state.selectedDurationSec,
+                    running = state.isRunning,
+                    onSelect = viewModel::selectDuration,
+                )
             }
-
-            Spacer(modifier = Modifier.height(3.dp))
-
-            PresetsRow(
-                selected = state.selectedDurationSec,
-                running = state.isRunning,
-                onSelect = viewModel::selectDuration,
-            )
 
             Spacer(modifier = Modifier.height(4.dp))
 
@@ -161,14 +167,14 @@ private fun CounterRow(
 }
 
 @Composable
-private fun PresetsRow(
+private fun PresetsColumn(
     selected: Int,
     running: Boolean,
     onSelect: (Int) -> Unit,
 ) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         listOf(60, 90, 120).forEach { seconds ->
             val isSelected = selected == seconds
@@ -180,7 +186,7 @@ private fun PresetsRow(
                 } else {
                     ButtonDefaults.secondaryButtonColors()
                 },
-                backgroundPadding = 6.dp,
+                backgroundPadding = 4.dp,
                 modifier = Modifier.testTag("preset_${seconds}s"),
             ) {
                 Text(
