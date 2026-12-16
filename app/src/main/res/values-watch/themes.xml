@@ -1,0 +1,4 @@
+<resources>
+    <!-- Wear OS: unchanged from the original watch-only build. -->
+    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault" />
+</resources>

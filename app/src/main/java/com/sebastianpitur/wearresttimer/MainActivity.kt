@@ -1,9 +1,11 @@
 package com.sebastianpitur.wearresttimer
 
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import com.sebastianpitur.wearresttimer.presentation.PhoneTimerScreen
 import com.sebastianpitur.wearresttimer.presentation.TimerScreen
 import com.sebastianpitur.wearresttimer.presentation.TimerViewModel
 
@@ -17,8 +19,14 @@ class MainActivity : ComponentActivity() {
         if (testDurationSec > 0) {
             viewModel.setDurationForTest(testDurationSec)
         }
+        // One APK for both: the round watch layout on Wear OS, a larger one on phones.
+        val isWatch = packageManager.hasSystemFeature(PackageManager.FEATURE_WATCH)
         setContent {
-            TimerScreen(viewModel = viewModel)
+            if (isWatch) {
+                TimerScreen(viewModel = viewModel)
+            } else {
+                PhoneTimerScreen(viewModel = viewModel)
+            }
         }
     }
 
