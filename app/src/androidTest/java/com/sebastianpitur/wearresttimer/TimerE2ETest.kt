@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -251,6 +252,12 @@ class TimerE2ETest {
         wakeDevice()
         device.waitForIdle(1_000, 5_000)
         composeRule.waitForIdle()
+        // On a freshly booted emulator the Compose UI can attach after the activity
+        // resumes; wait for it so a test's first click doesn't find no hierarchy.
+        waitUntil(timeoutMs = 15_000) {
+            composeRule.onAllNodesWithTag("toggleButton", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         return scenario
     }
 
