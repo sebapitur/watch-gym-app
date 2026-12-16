@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.sebastianpitur.wearresttimer.alarm.RestAlarmReceiver
 import com.sebastianpitur.wearresttimer.data.TimerState
 import com.sebastianpitur.wearresttimer.data.TimerStore
+import com.sebastianpitur.wearresttimer.notification.TimerNotification
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +41,8 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             store.state.collect { persisted ->
                 applyPersistedState(persisted)
+                // Phone only (no-op on the watch): mirror every change on the lock screen.
+                TimerNotification.update(appContext, persisted)
             }
         }
     }
@@ -162,6 +165,8 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
     fun onAppVisible() {
         viewModelScope.launch {
             syncFromStore()
+            // Covers the first launch after the notification permission is granted.
+            TimerNotification.update(appContext, store.current())
         }
     }
 

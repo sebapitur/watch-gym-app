@@ -7,6 +7,9 @@ The same APK installs on both. The manifest marks `android.hardware.type.watch` 
 ## Behavior
 - One dark screen. At the top is the set counter (`-1`, `Sets: N`, `↺` reset). In the middle is the countdown: a rounded rectangle that fills the width from the left edge to the presets **60s / 90s / 120s**, which are stacked vertically on its right (default 120s). Its outline shows the remaining time, starting at top centre and running clockwise. At the bottom are ▶/|| and Reset.
 - **On finish:** vibrate (a double pulse: 300 ms on, 200 ms off, 300 ms on), `Sets += 1`, reset to the selected duration and show "ready". The counter goes up only when the timer finishes, never on start.
+- **Phone only:**
+  - When the alarm fires, the phone also rings a short two-strike bell (`res/raw/bell.wav`, about 2 s, generated). It plays on the alarm stream at 60% volume, so it also rings with the phone on silent. The receiver keeps its broadcast open until the bell has finished playing (at most 4 s).
+  - An ongoing notification (channel `rest_timer_status_v2`, default importance, no sound or vibration of its own) shows the timer, also on the lock screen. It reads "Resting" with a system chronometer counting down to the end time, "Paused · m:ss" or "Ready · m:ss", always with `Sets: N`. The ViewModel's store collector re-posts it on every change, and the alarm receiver re-posts it after a finish, so it stays right when the app is closed. The app asks for `POST_NOTIFICATIONS` on launch (API 33+).
 - Picking a preset while paused resets to "ready" with the new duration. Presets are disabled while the timer runs.
 - **Reliability:** the finish comes from a one-shot exact alarm (`AlarmManager`), so it still fires when the screen sleeps or the app is swiped away. The receiver uses `goAsync()` with an IO coroutine. Running it on the main thread caused an ANR earlier.
 - Finishing is idempotent (`TimerStore.finishIfActive`). The alarm receiver, the on-screen ticker and the app reopening can all see the finish, but it is counted once.
@@ -22,7 +25,8 @@ The same APK installs on both. The manifest marks `android.hardware.type.watch` 
 | `.../presentation/CountdownOutline.kt` | Rounded-rect countdown outline and `formatTime`, shared by both screens |
 | `.../presentation/TimerViewModel.kt` | UI state, start/pause/reset, ticker, restore on reopen |
 | `.../data/TimerStore.kt` | DataStore persistence and atomic transitions |
-| `.../alarm/RestAlarmReceiver.kt` | Exact alarm scheduling, finish and vibration |
+| `.../alarm/RestAlarmReceiver.kt` | Exact alarm scheduling, finish, vibration, and the bell (phone) |
+| `.../notification/TimerNotification.kt` | The ongoing lock-screen notification (phone) |
 | `.../MainActivity.kt` | Entry point. Picks the watch or phone screen. Test hook: intent extra `test_duration_sec` |
 | `app/src/androidTest/.../TimerE2ETest.kt` | 9 Compose E2E tests using real clicks on test tags |
 

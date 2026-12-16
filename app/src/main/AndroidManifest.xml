@@ -7,6 +7,8 @@
         android:required="false" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Phone only: the ongoing timer notification (asked for at runtime on API 33+). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Timer/alarm use case: allows exact alarms for rest timer completion. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />

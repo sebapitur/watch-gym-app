@@ -1,9 +1,12 @@
 package com.sebastianpitur.wearresttimer
 
+import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.sebastianpitur.wearresttimer.presentation.PhoneTimerScreen
 import com.sebastianpitur.wearresttimer.presentation.TimerScreen
@@ -13,6 +16,12 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: TimerViewModel by viewModels()
 
+    // Once granted, post the lock-screen timer notification right away.
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) viewModel.onAppVisible()
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val testDurationSec = intent.getIntExtra(EXTRA_TEST_DURATION_SEC, -1)
@@ -21,6 +30,11 @@ class MainActivity : ComponentActivity() {
         }
         // One APK for both: the round watch layout on Wear OS, a larger one on phones.
         val isWatch = packageManager.hasSystemFeature(PackageManager.FEATURE_WATCH)
+        if (!isWatch && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         setContent {
             if (isWatch) {
                 TimerScreen(viewModel = viewModel)

@@ -6,16 +6,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import com.sebastianpitur.wearresttimer.R
 import com.sebastianpitur.wearresttimer.data.TimerStore
+import com.sebastianpitur.wearresttimer.notification.TimerNotification
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class RestAlarmReceiver : BroadcastReceiver() {
 
@@ -33,15 +38,22 @@ class RestAlarmReceiver : BroadcastReceiver() {
         // time. So the receiver owns the haptic whether or not it is the path that
         // counts the set (the on-screen ticker usually gets there a few ms first).
         val lateMs = scheduledEnd?.let { System.currentTimeMillis() - it } ?: 0L
-        if (lateMs <= MAX_LATE_VIBRATE_MS) {
+        val onTime = lateMs <= MAX_LATE_VIBRATE_MS
+        if (onTime) {
             vibrate(appContext)
         }
+        // Phones also ring a short bell; the watch keeps vibration only.
+        val bell = if (onTime && TimerNotification.isPhone(appContext)) startBell(appContext) else null
 
         receiverScope.launch {
             try {
                 val store = TimerStore(appContext)
                 // Counts the set unless the on-screen ticker already did (idempotent).
                 store.finishIfActive(scheduledEnd)
+                TimerNotification.update(appContext, store.current())
+                // Hold the broadcast until the bell is done, so the process isn't
+                // frozen or killed mid-sound when the app is in the background.
+                bell?.let { withTimeoutOrNull(BELL_MAX_WAIT_MS) { it.await() } }
             } finally {
                 // Always release the broadcast even if persistence fails.
                 pendingResult.finish()
@@ -57,7 +69,35 @@ class RestAlarmReceiver : BroadcastReceiver() {
         // deferred by the system) still counts the set but does not buzz.
         private const val MAX_LATE_VIBRATE_MS = 60_000L
 
+        private const val BELL_MAX_WAIT_MS = 4_000L
+        private const val BELL_VOLUME = 0.6f
+
         private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /**
+         * Plays the ~2 s bell (res/raw/bell.wav) on the alarm stream, so it is heard
+         * with the ringer on silent, like any alarm clock. Completes when done.
+         */
+        private fun startBell(context: Context): CompletableDeferred<Unit>? {
+            val done = CompletableDeferred<Unit>()
+            val attributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val player = MediaPlayer.create(context, R.raw.bell, attributes, 0) ?: return null
+            player.setVolume(BELL_VOLUME, BELL_VOLUME)
+            player.setOnCompletionListener {
+                it.release()
+                done.complete(Unit)
+            }
+            player.setOnErrorListener { mp, _, _ ->
+                mp.release()
+                done.complete(Unit)
+                true
+            }
+            player.start()
+            return done
+        }
 
         /** Finish haptic. Only the alarm receiver vibrates; in-app finish paths just count the set. */
         private fun vibrate(context: Context) {
