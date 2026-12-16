@@ -165,11 +165,15 @@ class TimerE2ETest {
 
     @Test
     fun reopenWhileRunning_restoresRemaining() {
-        launch(testDurationSec = 15).use { scenario ->
+        // 60s, not 15s: on the slow CI watch emulator the recreate and idle waits
+        // alone can take longer than a short rest, which then finished before the
+        // "resting" check and timed out.
+        launch(testDurationSec = 60).use { scenario ->
             node("toggleButton").performClick()
             waitForText("statusText", "resting")
-            waitUntil(timeoutMs = 10_000) { secondsOf(readText("timeText")) <= 12 }
+            waitUntil(timeoutMs = 10_000) { secondsOf(readText("timeText")) <= 58 }
             val before = secondsOf(readText("timeText"))
+            val recreateStartedAt = System.currentTimeMillis()
 
             scenario.recreate()
             device.waitForIdle(1_000, 5_000)
@@ -178,7 +182,13 @@ class TimerE2ETest {
 
             waitForText("statusText", "resting")
             val after = secondsOf(readText("timeText"))
-            assertTrue("expected restored remaining close to before-recreate ($before -> $after)", after in (before - 4)..(before + 1))
+            // Restored from the stored end time: it kept counting down during the
+            // recreate (however long that took) and did not reset to the full 60s.
+            val elapsedSec = ((System.currentTimeMillis() - recreateStartedAt) / 1000).toInt()
+            assertTrue(
+                "expected restored remaining to follow the end time ($before -> $after after ${elapsedSec}s)",
+                after in (before - elapsedSec - 2)..before,
+            )
             waitUntil(timeoutMs = 10_000) { secondsOf(readText("timeText")) < after }
         }
     }
