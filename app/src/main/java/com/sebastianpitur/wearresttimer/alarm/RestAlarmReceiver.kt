@@ -70,7 +70,7 @@ class RestAlarmReceiver : BroadcastReceiver() {
         private const val MAX_LATE_VIBRATE_MS = 60_000L
 
         private const val BELL_MAX_WAIT_MS = 4_000L
-        private const val BELL_VOLUME = 0.6f
+        private const val BELL_VOLUME = 0.4f
 
         private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

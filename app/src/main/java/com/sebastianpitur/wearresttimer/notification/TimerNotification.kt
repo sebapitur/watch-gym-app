@@ -8,6 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -70,18 +73,32 @@ object TimerNotification {
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
             .setContentText("Sets: ${state.counter}")
 
-        if (running) {
-            builder
-                .setContentTitle("Resting")
-                .setWhen(endTime)
-                .setShowWhen(true)
-                .setUsesChronometer(true)
-                .setChronometerCountDown(true)
-        } else {
-            builder
-                .setContentTitle("Paused · ${formatTime(state.remainingSecAtPause ?: 0)}")
-                .setShowWhen(false)
+        val status = if (running) "Resting" else "Paused"
+        val pausedText = formatTime(state.remainingSecAtPause ?: 0)
+        // The chronometer runs on the elapsed-realtime clock: map the wall-clock end.
+        val chronoBase = SystemClock.elapsedRealtime() + ((endTime ?: now) - now)
+        fun timerViews(layout: Int) = RemoteViews(context.packageName, layout).apply {
+            setTextViewText(R.id.status, status)
+            setTextViewText(R.id.sets, "Sets: ${state.counter}")
+            if (running) {
+                setViewVisibility(R.id.countdown, View.VISIBLE)
+                setViewVisibility(R.id.paused_time, View.GONE)
+                setChronometer(R.id.countdown, chronoBase, null, true)
+                setChronometerCountDown(R.id.countdown, true)
+            } else {
+                setViewVisibility(R.id.countdown, View.GONE)
+                setViewVisibility(R.id.paused_time, View.VISIBLE)
+                setTextViewText(R.id.paused_time, pausedText)
+            }
         }
+
+        builder
+            // Plain title/text stay as the fallback (e.g. accessibility, bridged devices).
+            .setContentTitle(if (running) status else "$status · $pausedText")
+            .setShowWhen(false)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(timerViews(R.layout.notification_timer))
+            .setCustomBigContentView(timerViews(R.layout.notification_timer_big))
 
         try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
@@ -107,8 +124,9 @@ object TimerNotification {
         manager.createNotificationChannel(channel)
     }
 
+    /** MM:SS, the same format the running Chronometer shows. */
     private fun formatTime(totalSeconds: Int): String {
         val clamped = totalSeconds.coerceAtLeast(0)
-        return String.format(Locale.US, "%d:%02d", clamped / 60, clamped % 60)
+        return String.format(Locale.US, "%02d:%02d", clamped / 60, clamped % 60)
     }
 }
