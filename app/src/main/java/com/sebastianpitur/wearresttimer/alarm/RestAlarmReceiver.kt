@@ -10,22 +10,33 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import com.sebastianpitur.wearresttimer.data.TimerStore
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class RestAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != ACTION_FINISH) return
 
-        val store = TimerStore(context.applicationContext)
+        // DataStore write must not run on the broadcast main thread, otherwise
+        // AlarmManager treats the receiver as unresponsive (ANR / process kill).
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
         val scheduledEnd = intent.getLongExtra(EXTRA_END_TIME_MILLIS, -1L).takeIf { it > 0L }
 
-        val shouldFinish = runBlocking {
-            store.finishIfActive(scheduledEnd)
-        }
-
-        if (shouldFinish) {
-            vibrate(context)
+        receiverScope.launch {
+            try {
+                val store = TimerStore(appContext)
+                val shouldFinish = store.finishIfActive(scheduledEnd)
+                if (shouldFinish) {
+                    vibrate(appContext)
+                }
+            } finally {
+                // Always release the broadcast even if persistence or vibration fails.
+                pendingResult.finish()
+            }
         }
     }
 
@@ -46,6 +57,8 @@ class RestAlarmReceiver : BroadcastReceiver() {
         const val ACTION_FINISH = "com.sebastianpitur.wearresttimer.action.FINISH_REST"
         const val EXTRA_END_TIME_MILLIS = "extra_end_time_millis"
         private const val REQUEST_CODE = 1001
+
+        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         fun schedule(context: Context, endTimeMillis: Long) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager

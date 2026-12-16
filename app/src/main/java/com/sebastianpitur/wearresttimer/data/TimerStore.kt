@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.map
 private val Context.timerDataStore: DataStore<Preferences> by preferencesDataStore(name = "timer_state")
 
 data class TimerState(
-    val selectedDurationSec: Int = DEFAULT_DURATION_SEC,
+    val selectedDurationSec: Int = TimerStore.DEFAULT_DURATION_SEC,
     val counter: Int = 0,
     val endTimeMillis: Long? = null,
     val remainingSecAtPause: Int? = null,
@@ -36,6 +36,20 @@ class TimerStore(private val context: Context) {
     suspend fun setSelectedDuration(seconds: Int) {
         context.timerDataStore.edit { prefs ->
             prefs[SELECTED_DURATION_SEC] = seconds
+        }
+    }
+
+    /**
+     * Selects a preset from an idle/paused state in one transaction.
+     * Clearing [REMAINING_SEC_AT_PAUSE] is essential: otherwise a later resume
+     * would reuse the remainder from the previous (now replaced) duration.
+     */
+    suspend fun selectDuration(seconds: Int) {
+        val value = seconds.coerceAtLeast(1)
+        context.timerDataStore.edit { prefs ->
+            prefs[SELECTED_DURATION_SEC] = value
+            prefs.remove(END_TIME_MILLIS)
+            prefs.remove(REMAINING_SEC_AT_PAUSE)
         }
     }
 
@@ -93,11 +107,6 @@ class TimerStore(private val context: Context) {
             }
         }
         return finished
-    }
-
-    suspend fun clearIfFinished(expectedEndTimeMillis: Long? = null) {
-        // No-op helper name kept for clarity; finishIfActive handles the atomic case.
-        finishIfActive(expectedEndTimeMillis)
     }
 
     companion object {

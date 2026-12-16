@@ -32,6 +32,9 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<TimerUiState> = _uiState.asStateFlow()
 
     private var tickerJob: Job? = null
+    // Guards against two rapid taps both passing the isRunning check before the
+    // first coroutine has written the new endTime.
+    private var startPending = false
 
     init {
         viewModelScope.launch {
@@ -43,62 +46,116 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectDuration(seconds: Int) {
         val value = seconds.coerceAtLeast(1)
+        // Gate on the UI state, not the store: right after pause() the store write
+        // may still be in flight, and a quick preset tap must not be dropped.
+        if (_uiState.value.isRunning || startPending) return
+        viewModelScope.launch {
+            tickerJob?.cancel()
+            RestAlarmReceiver.cancel(appContext)
+            // Persist the new preset and clear any paused remainder in one edit,
+            // then mirror exactly that state into the UI.
+            store.selectDuration(value)
+            _uiState.update {
+                it.copy(selectedDurationSec = value, remainingSec = value, isRunning = false)
+            }
+        }
+    }
+
+    /**
+     * Test/debug hook used by instrumentation and adb launches to shorten e2e scenarios.
+     * Only applies when no timer is running (an expired endTime is left to the
+     * idempotent finish path so reopening after a finish still counts once).
+     */
+    fun setDurationForTest(seconds: Int) {
+        val value = seconds.coerceAtLeast(1)
         viewModelScope.launch {
             val state = store.current()
             if (state.endTimeMillis != null) return@launch
-            store.setSelectedDuration(value)
-            if (state.remainingSecAtPause == null) {
-                _uiState.update { it.copy(selectedDurationSec = value, remainingSec = value, isRunning = false) }
-            } else {
-                _uiState.update { it.copy(selectedDurationSec = value) }
+            store.selectDuration(value)
+            _uiState.update {
+                it.copy(selectedDurationSec = value, remainingSec = value, isRunning = false)
             }
         }
     }
 
     fun startOrResume() {
-        val current = _uiState.value
-        if (current.isRunning) return
-        val remaining = current.remainingSec.coerceAtLeast(1)
-        val endTime = System.currentTimeMillis() + remaining * 1000L
-        RestAlarmReceiver.schedule(appContext, endTime)
+        if (startPending || _uiState.value.isRunning) return
+        startPending = true
         viewModelScope.launch {
-            store.start(endTime)
+            try {
+                val state = store.current()
+                val persistedEnd = state.endTimeMillis
+                if (persistedEnd != null) {
+                    // Already running according to persistence (e.g. collector won the
+                    // race): reconcile from the authoritative deadline.
+                    applyPersistedState(state)
+                    return@launch
+                }
+                // Derive the countdown from persisted state, never from a possibly
+                // stale UI value. A changed preset clears remainingSecAtPause, so a
+                // resume after selecting a different preset starts a fresh countdown.
+                val remaining = (state.remainingSecAtPause
+                    ?.takeIf { it > 0 }
+                    ?: state.selectedDurationSec).coerceAtLeast(1)
+                val endTime = System.currentTimeMillis() + remaining * 1000L
+                RestAlarmReceiver.schedule(appContext, endTime)
+                store.start(endTime)
+                _uiState.update {
+                    it.copy(
+                        selectedDurationSec = state.selectedDurationSec,
+                        remainingSec = remaining,
+                        isRunning = true,
+                    )
+                }
+                startTicker(endTime)
+            } finally {
+                startPending = false
+            }
         }
-        _uiState.update { it.copy(isRunning = true) }
-        startTicker(endTime)
     }
 
     fun pause() {
-        val current = _uiState.value
-        if (!current.isRunning) return
-        RestAlarmReceiver.cancel(appContext)
-        val remaining = current.remainingSec
+        if (!_uiState.value.isRunning) return
+        val remaining = _uiState.value.remainingSec.coerceAtLeast(0)
         tickerJob?.cancel()
-        viewModelScope.launch {
-            store.pause(remaining)
-        }
+        RestAlarmReceiver.cancel(appContext)
         _uiState.update { it.copy(isRunning = false, remainingSec = remaining) }
+        viewModelScope.launch { store.pause(remaining) }
     }
 
     fun resetTimer() {
-        RestAlarmReceiver.cancel(appContext)
         tickerJob?.cancel()
-        val selected = _uiState.value.selectedDurationSec
+        RestAlarmReceiver.cancel(appContext)
         viewModelScope.launch {
             store.clearRunning()
+            val state = store.current()
+            _uiState.update {
+                it.copy(
+                    selectedDurationSec = state.selectedDurationSec,
+                    remainingSec = state.selectedDurationSec,
+                    counter = state.counter,
+                    isRunning = false,
+                )
+            }
         }
-        _uiState.update { it.copy(remainingSec = selected, isRunning = false) }
     }
 
     fun incrementCounter() {
-        viewModelScope.launch { store.setCounter(_uiState.value.counter + 1) }
+        val next = _uiState.value.counter + 1
+        _uiState.update { it.copy(counter = next) }
+        viewModelScope.launch { store.setCounter(next) }
     }
 
     fun decrementCounter() {
-        viewModelScope.launch { store.setCounter((_uiState.value.counter - 1).coerceAtLeast(0)) }
+        val next = (_uiState.value.counter - 1).coerceAtLeast(0)
+        _uiState.update { it.copy(counter = next) }
+        viewModelScope.launch { store.setCounter(next) }
     }
 
     fun resetCounter() {
+        // Update the displayed counter immediately as well as persisting it, so
+        // the reset is never lost to an in-flight collector emission.
+        _uiState.update { it.copy(counter = 0) }
         viewModelScope.launch { store.setCounter(0) }
     }
 
@@ -133,21 +190,6 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
 
             endTime != null && endTime <= now -> {
                 // Finished while away: handle once (idempotent). Receiver may also handle it.
-                viewModelScope.launch {
-                    val finished = store.finishIfActive(endTime)
-                    if (!finished) {
-                        // Already handled elsewhere; just reflect persisted ready state.
-                        val fresh = store.current()
-                        _uiState.update {
-                            it.copy(
-                                selectedDurationSec = fresh.selectedDurationSec,
-                                remainingSec = fresh.selectedDurationSec,
-                                counter = fresh.counter,
-                                isRunning = false,
-                            )
-                        }
-                    }
-                }
                 tickerJob?.cancel()
                 _uiState.update {
                     it.copy(
@@ -157,6 +199,20 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                         isRunning = false,
                     )
                 }
+                viewModelScope.launch {
+                    store.finishIfActive(endTime)
+                    // Read after finishIfActive so the counter reflects either this
+                    // call or the receiver's earlier (idempotent) one.
+                    val fresh = store.current()
+                    _uiState.update {
+                        it.copy(
+                            selectedDurationSec = fresh.selectedDurationSec,
+                            remainingSec = fresh.selectedDurationSec,
+                            counter = fresh.counter,
+                            isRunning = false,
+                        )
+                    }
+                }
             }
 
             state.remainingSecAtPause != null -> {
@@ -164,7 +220,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         selectedDurationSec = state.selectedDurationSec,
-                        remainingSec = state.remainingSecAtPause,
+                        remainingSec = state.remainingSecAtPause.coerceAtLeast(0),
                         counter = state.counter,
                         isRunning = false,
                     )

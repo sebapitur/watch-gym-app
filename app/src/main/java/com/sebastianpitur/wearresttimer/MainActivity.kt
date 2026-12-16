@@ -13,6 +13,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val testDurationSec = intent.getIntExtra(EXTRA_TEST_DURATION_SEC, -1)
+        if (testDurationSec > 0) {
+            viewModel.setDurationForTest(testDurationSec)
+        }
         setContent {
             TimerScreen(viewModel = viewModel)
         }
@@ -22,5 +26,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Recompute from endTimeMillis when returning to the app.
         viewModel.onAppVisible()
+    }
+
+    companion object {
+        const val EXTRA_TEST_DURATION_SEC = "test_duration_sec"
     }
 }

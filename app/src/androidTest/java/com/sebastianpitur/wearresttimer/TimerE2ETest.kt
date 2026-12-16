@@ -1,0 +1,293 @@
+package com.sebastianpitur.wearresttimer
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.sebastianpitur.wearresttimer.data.TimerStore
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class TimerE2ETest {
+
+    @get:Rule
+    val composeRule = createEmptyComposeRule()
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val device = InstrumentationRegistry.getInstrumentation().uiAutomation
+
+    @Before
+    fun setUp() {
+        runBlocking { context.clearTimerStore() }
+    }
+
+    @Test
+    fun coldLaunch_showsDefaultState() {
+        launch().use {
+            waitForText("timeText", "2:00")
+            waitForText("statusText", "ready")
+            waitForText("counterText", "Sets: 0")
+        }
+    }
+
+    @Test
+    fun presets_selectWhileIdle() {
+        launch().use {
+            node("preset_60s").performClick()
+            waitForText("timeText", "1:00")
+
+            node("preset_90s").performClick()
+            waitForText("timeText", "1:30")
+
+            node("preset_120s").performClick()
+            waitForText("timeText", "2:00")
+            waitForText("statusText", "ready")
+        }
+    }
+
+    @Test
+    fun start_pause_resume_and_reset() {
+        launch(testDurationSec = 20).use {
+            waitForText("timeText", "0:20")
+
+            // Real UI click only (start)
+            node("toggleButton").performClick()
+            waitForText("statusText", "resting")
+            node("preset_60s").assertIsNotEnabled()
+            waitUntil(timeoutMs = 10_000) { secondsOf(readText("timeText")) in 0..19 }
+
+            // Real UI click only (pause)
+            node("toggleButton").performClick()
+            waitForText("statusText", "ready")
+            val pausedAt = readText("timeText")
+            Thread.sleep(2_500)
+            assertEquals("Timer should not tick while paused", pausedAt, readText("timeText"))
+
+            // Real UI click only (resume)
+            node("toggleButton").performClick()
+            waitForText("statusText", "resting")
+            waitUntil(timeoutMs = 10_000) { readText("timeText") != pausedAt }
+
+            // Pause then reset via real UI clicks
+            node("toggleButton").performClick()
+            waitForText("statusText", "ready")
+            node("resetTimerButton").performClick()
+            waitForText("timeText", "0:20")
+            waitForText("statusText", "ready")
+            waitForText("counterText", "Sets: 0")
+        }
+    }
+
+    @Test
+    fun pause_changePreset_resume_usesNewDuration() {
+        launch(testDurationSec = 20).use {
+            waitForText("timeText", "0:20")
+
+            // Start via real UI click
+            node("toggleButton").performClick()
+            waitForText("statusText", "resting")
+            waitUntil(timeoutMs = 10_000) { secondsOf(readText("timeText")) in 0..19 }
+
+            // Pause via real UI click
+            node("toggleButton").performClick()
+            waitForText("statusText", "ready")
+            val pausedAt = secondsOf(readText("timeText"))
+            assertTrue("Expected timer to have ticked down before pause", pausedAt in 0..19)
+
+            // Change preset via real UI click while paused
+            node("preset_60s").performClick()
+            waitForText("timeText", "1:00")
+
+            // Resume via real UI click
+            node("toggleButton").performClick()
+            waitForText("statusText", "resting")
+
+            // Countdown should be based on newly selected duration (60s), not old remaining.
+            waitUntil(timeoutMs = 10_000) {
+                val sec = secondsOf(readText("timeText"))
+                sec in 55..60
+            }
+            val afterResume = secondsOf(readText("timeText"))
+            assertTrue(
+                "Expected countdown based on newly selected 60s duration after resume, got ${readText("timeText")}",
+                afterResume in 55..60
+            )
+
+            // And it should actually decrease.
+            waitUntil(timeoutMs = 10_000) { secondsOf(readText("timeText")) < afterResume }
+        }
+    }
+
+    @Test
+    fun finish_incrementsOnce_and_resetsToReady() {
+        launch(testDurationSec = 5).use {
+            waitForText("timeText", "0:05")
+            node("toggleButton").performClick()
+            waitForText("statusText", "resting")
+
+            waitUntil(timeoutMs = 15_000) { readText("statusText") == "ready" && readText("timeText") == "0:05" }
+            waitForText("counterText", "Sets: 1")
+
+            Thread.sleep(1_500)
+            waitForText("counterText", "Sets: 1")
+            val persisted = runBlocking { TimerStore(context).current() }
+            assertEquals(1, persisted.counter)
+            assertNull(persisted.endTimeMillis)
+            assertNull(persisted.remainingSecAtPause)
+        }
+    }
+
+    @Test
+    fun reopenWhileRunning_restoresRemaining() {
+        launch(testDurationSec = 15).use { scenario ->
+            node("toggleButton").performClick()
+            waitForText("statusText", "resting")
+            waitUntil(timeoutMs = 10_000) { secondsOf(readText("timeText")) <= 12 }
+            val before = secondsOf(readText("timeText"))
+
+            scenario.recreate()
+            device.waitForIdle(1_000, 5_000)
+            composeRule.waitForIdle()
+            wakeDevice()
+
+            waitForText("statusText", "resting")
+            val after = secondsOf(readText("timeText"))
+            assertTrue("expected restored remaining close to before-recreate ($before -> $after)", after in (before - 4)..(before + 1))
+            waitUntil(timeoutMs = 10_000) { secondsOf(readText("timeText")) < after }
+        }
+    }
+
+    @Test
+    fun finishWhileAway_reopenIsIdempotent() {
+        val endTime = System.currentTimeMillis() + 3_000L
+        runBlocking {
+            val store = TimerStore(context)
+            store.setSelectedDuration(5)
+            store.setCounter(2)
+            store.start(endTime)
+        }
+
+        Thread.sleep(4_500) // finish happens while app is not launched
+
+        launch(testDurationSec = 5).use {
+            waitForText("statusText", "ready")
+            waitForText("timeText", "0:05")
+            waitForText("counterText", "Sets: 3")
+
+            Thread.sleep(1_500)
+            waitForText("counterText", "Sets: 3")
+            val persisted = runBlocking { TimerStore(context).current() }
+            assertEquals(3, persisted.counter)
+            assertNull(persisted.endTimeMillis)
+        }
+    }
+
+    @Test
+    fun counterReset_resetsNonZeroCounterToZero() {
+        runBlocking { TimerStore(context).setCounter(4) }
+
+        launch().use {
+            waitForText("counterText", "Sets: 4")
+
+            // Real UI click on the reset (↺) control
+            node("counterReset").performClick()
+
+            waitForText("counterText", "Sets: 0")
+            val persisted = runBlocking { TimerStore(context).current().counter }
+            assertEquals(0, persisted)
+        }
+    }
+
+    @Test
+    fun counterControls_work() {
+        launch().use {
+            // Real UI clicks only
+            node("counterMinus").performClick()
+            waitForText("counterText", "Sets: 0")
+
+            node("counterReset").performClick()
+            waitForText("counterText", "Sets: 0")
+        }
+
+        runBlocking { TimerStore(context).setCounter(2) }
+        launch().use {
+            waitForText("counterText", "Sets: 2")
+            node("counterMinus").performClick()
+            waitForText("counterText", "Sets: 1")
+            node("counterReset").performClick()
+            waitForText("counterText", "Sets: 0")
+        }
+    }
+
+    private fun launch(testDurationSec: Int? = null): ActivityScenario<MainActivity> {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            if (testDurationSec != null) {
+                putExtra(MainActivity.EXTRA_TEST_DURATION_SEC, testDurationSec)
+            }
+        }
+        val scenario = ActivityScenario.launch<MainActivity>(intent)
+        wakeDevice()
+        device.waitForIdle(1_000, 5_000)
+        composeRule.waitForIdle()
+        return scenario
+    }
+
+    private fun node(tag: String) = composeRule.onNodeWithTag(tag, useUnmergedTree = true)
+
+    private fun readText(tag: String): String {
+        val node = composeRule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+        val text = node.config.getOrNull(SemanticsProperties.Text)
+        return text?.joinToString("") { it.text } ?: ""
+    }
+
+    private fun waitForText(tag: String, expected: String, timeoutMs: Long = 10_000) {
+        waitUntil(timeoutMs) { runCatching { readText(tag) == expected }.getOrDefault(false) }
+        node(tag).assertTextContains(expected)
+    }
+
+    private fun waitUntil(timeoutMs: Long, condition: () -> Boolean) {
+        composeRule.waitUntil(timeoutMillis = timeoutMs) {
+            runCatching { condition() }.getOrDefault(false)
+        }
+    }
+
+    private fun secondsOf(mmss: String): Int {
+        val parts = mmss.trim().split(":")
+        if (parts.size != 2) return Int.MAX_VALUE
+        return parts[0].toInt() * 60 + parts[1].toInt()
+    }
+
+    private fun wakeDevice() {
+        runCatching {
+            val pfd = device.executeShellCommand("input keyevent 224")
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+        }
+        runCatching {
+            val pfd = device.executeShellCommand("wm dismiss-keyguard")
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+        }
+    }
+}
+
+private suspend fun Context.clearTimerStore() {
+    val store = TimerStore(this)
+    store.clearRunning()
+    store.setCounter(0)
+    store.setSelectedDuration(TimerStore.DEFAULT_DURATION_SEC)
+}
