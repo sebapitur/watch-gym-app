@@ -1,0 +1,4 @@
+<resources>
+    <!-- Phones: no action bar; the Compose screen draws everything. -->
+    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar" />
+</resources>

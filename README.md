@@ -1,10 +1,15 @@
 # Wear Rest Timer
 
-A gym rest timer for Wear OS. The target device is a Xiaomi Watch 5. Package: `com.sebastianpitur.wearresttimer`.
+A gym rest timer for Wear OS and Android phones. The main target is a Xiaomi Watch 5. Package: `com.sebastianpitur.wearresttimer`.
+
+The same APK installs on both. The manifest marks `android.hardware.type.watch` and the `com.google.android.wearable` library as not required. `MainActivity` checks `FEATURE_WATCH` and shows `TimerScreen` (round watch layout) or `PhoneTimerScreen` (portrait phone layout with Material 3 controls). Both screens share the ViewModel, store, alarm receiver and test tags, so the behavior below applies to both. The theme is `AppTheme`: `Theme.DeviceDefault.NoActionBar` on phones, with a `values-watch` override that keeps `Theme.DeviceDefault` on the watch.
 
 ## Behavior
 - One dark screen. At the top is the set counter (`-1`, `Sets: N`, `↺` reset). In the middle is the countdown: a rounded rectangle that fills the width from the left edge to the presets **60s / 90s / 120s**, which are stacked vertically on its right (default 120s). Its outline shows the remaining time, starting at top centre and running clockwise. At the bottom are ▶/|| and Reset.
 - **On finish:** vibrate (a double pulse: 300 ms on, 200 ms off, 300 ms on), `Sets += 1`, reset to the selected duration and show "ready". The counter goes up only when the timer finishes, never on start.
+- **Phone only:**
+  - When the alarm fires, the phone also rings a short two-strike bell (`res/raw/bell.wav`, about 2 s, generated). It plays on the alarm stream at 40% volume, so it also rings with the phone on silent. The receiver keeps its broadcast open until the bell has finished playing (at most 4 s).
+  - An ongoing notification (channel `rest_timer_status_v2`, default importance, no sound or vibration of its own) shows the timer, also on the lock screen, only while it is running or paused. It uses a custom layout (`res/layout/notification_timer*.xml`) with a large countdown: a `Chronometer` counting down to the end time while running, or the fixed time while paused, next to "Resting"/"Paused" and `Sets: N`. It is removed on finish, Reset and preset changes. The ViewModel's store collector re-posts it on every change, and the alarm receiver re-posts it after a finish, so it stays right when the app is closed. The app asks for `POST_NOTIFICATIONS` on launch (API 33+).
 - Picking a preset while paused resets to "ready" with the new duration. Presets are disabled while the timer runs.
 - **Reliability:** the finish comes from a one-shot exact alarm (`AlarmManager`), so it still fires when the screen sleeps or the app is swiped away. The receiver uses `goAsync()` with an IO coroutine. Running it on the main thread caused an ANR earlier.
 - Finishing is idempotent (`TimerStore.finishIfActive`). The alarm receiver, the on-screen ticker and the app reopening can all see the finish, but it is counted once.
@@ -16,26 +21,33 @@ A gym rest timer for Wear OS. The target device is a Xiaomi Watch 5. Package: `c
 | File | Role |
 |---|---|
 | `app/src/main/java/.../presentation/TimerScreen.kt` | Compose UI (round screen, 454px / ~227dp) |
+| `.../presentation/PhoneTimerScreen.kt` | Compose UI for phones (Material 3, same test tags and texts) |
+| `.../presentation/CountdownOutline.kt` | Rounded-rect countdown outline and `formatTime`, shared by both screens |
 | `.../presentation/TimerViewModel.kt` | UI state, start/pause/reset, ticker, restore on reopen |
 | `.../data/TimerStore.kt` | DataStore persistence and atomic transitions |
-| `.../alarm/RestAlarmReceiver.kt` | Exact alarm scheduling, finish and vibration |
-| `.../MainActivity.kt` | Entry point. Test hook: intent extra `test_duration_sec` |
+| `.../alarm/RestAlarmReceiver.kt` | Exact alarm scheduling, finish, vibration, and the bell (phone) |
+| `.../notification/TimerNotification.kt` | The ongoing lock-screen notification (phone) |
+| `.../MainActivity.kt` | Entry point. Picks the watch or phone screen. Test hook: intent extra `test_duration_sec` |
 | `app/src/androidTest/.../TimerE2ETest.kt` | 9 Compose E2E tests using real clicks on test tags |
 
 ## Toolchain (macOS, CLI only)
 - SDK: `/opt/homebrew/share/android-commandlinetools`. `local.properties` (gitignored) points to it.
 - JDK 21 is set through `~/.gradle/gradle.properties` (`org.gradle.java.home`). AGP 8.7.3, Kotlin 2.0.21, Gradle wrapper 8.11.1, compile/target SDK 35, min SDK 30.
 - Emulator AVD `wearos_5`: 454x454 round, API 34, arm64.
+- Emulator AVD `phone_35`: Pixel 7, API 35 (`google_apis`), arm64.
 
 ```sh
 emulator -avd wearos_5 -no-audio -gpu swiftshader_indirect   # start the emulator
 ./gradlew :app:assembleDebug --console=plain                  # build
-./gradlew :app:connectedDebugAndroidTest --console=plain      # E2E tests (they uninstall the app afterwards)
+./gradlew :app:connectedDebugAndroidTest --console=plain      # E2E tests on EVERY connected device (they uninstall the app afterwards)
+ANDROID_SERIAL=emulator-5556 ./gradlew :app:connectedDebugAndroidTest   # limit the run to one device
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.sebastianpitur.wearresttimer/.MainActivity [--ei test_duration_sec 5]
 ```
 
 ## Status
+- Phone emulator (`phone_35`): all 9 E2E tests pass. The finish double pulse plays with the app in the background (`usage: ALARM` in `dumpsys vibrator_manager`).
+- Real watch: 3 of the 9 E2E tests (the ones that wait for the countdown to tick) time out. The watch probably sleeps or goes into display offload during the test. They were never run on the watch before, so it's not yet known whether this is a regression.
 - Emulator: all 9 E2E tests pass. With the app in the background, the timer still finishes and there is no ANR. Manual checks of ↺, pause→preset→resume and the vertical preset layout pass.
 - Xiaomi Watch 5 (Android 16 / Wear OS 6): the exact alarm fires on time, and the finish vibrates with the screen on and with it off (checked in `dumpsys vibrator_manager`).
 - **Not yet tested on the real watch:** finishing after swipe-away, reopening while running or after a finish, and how easy ↺ and the presets are to hit.

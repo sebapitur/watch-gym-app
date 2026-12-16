@@ -35,6 +35,10 @@ class TimerE2ETest {
     @Before
     fun setUp() {
         runBlocking { context.clearTimerStore() }
+        // Phones ask for this on launch; grant it so the dialog can't cover the UI.
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            device.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
+        }
     }
 
     @Test
