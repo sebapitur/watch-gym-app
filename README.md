@@ -3,7 +3,7 @@
 A gym rest timer for Wear OS. The target device is a Xiaomi Watch 5. Package: `com.sebastianpitur.wearresttimer`.
 
 ## Behavior
-- One dark screen. At the top is the set counter (`-1`, `Sets: N`, `↺` reset). In the middle is the countdown ring, with the presets **60s / 90s / 120s** stacked vertically beside it (default 120s). At the bottom are ▶/|| and Reset.
+- One dark screen. At the top is the set counter (`-1`, `Sets: N`, `↺` reset). In the middle is the countdown: a rounded rectangle that fills the width from the left edge to the presets **60s / 90s / 120s**, which are stacked vertically on its right (default 120s). Its outline shows the remaining time, starting at top centre and running clockwise. At the bottom are ▶/|| and Reset.
 - **On finish:** vibrate (a double pulse: 300 ms on, 200 ms off, 300 ms on), `Sets += 1`, reset to the selected duration and show "ready". The counter goes up only when the timer finishes, never on start.
 - Picking a preset while paused resets to "ready" with the new duration. Presets are disabled while the timer runs.
 - **Reliability:** the finish comes from a one-shot exact alarm (`AlarmManager`), so it still fires when the screen sleeps or the app is swiped away. The receiver uses `goAsync()` with an IO coroutine. Running it on the main thread caused an ANR earlier.
