@@ -1,6 +1,7 @@
 package com.sebastianpitur.wearresttimer
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -24,10 +25,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val testDurationSec = intent.getIntExtra(EXTRA_TEST_DURATION_SEC, -1)
-        if (testDurationSec > 0) {
-            viewModel.setDurationForTest(testDurationSec)
-        }
+        applyTestDuration(intent)
         // One APK for both: the round watch layout on Wear OS, a larger one on phones.
         val isWatch = packageManager.hasSystemFeature(PackageManager.FEATURE_WATCH)
         if (!isWatch && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -41,6 +39,21 @@ class MainActivity : ComponentActivity() {
             } else {
                 PhoneTimerScreen(viewModel = viewModel)
             }
+        }
+    }
+
+    // singleTask: a launch while the app is open reuses this instance instead of
+    // stacking another one (which took several swipes back to leave the app).
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyTestDuration(intent)
+    }
+
+    private fun applyTestDuration(intent: Intent) {
+        val testDurationSec = intent.getIntExtra(EXTRA_TEST_DURATION_SEC, -1)
+        if (testDurationSec > 0) {
+            viewModel.setDurationForTest(testDurationSec)
         }
     }
 
