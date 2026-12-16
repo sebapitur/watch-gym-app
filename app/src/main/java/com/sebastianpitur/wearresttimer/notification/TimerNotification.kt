@@ -18,7 +18,7 @@ import java.util.Locale
 
 /**
  * Phone only: a silent, ongoing notification that mirrors the timer, also on the
- * lock screen. While running it uses the system chronometer to count down to the
+ * lock screen. It exists only while the timer is running or paused. While running it uses the system chronometer to count down to the
  * stored end time, so nothing in the app has to tick to keep it current.
  * It is re-posted on every store change (ViewModel collector) and after a finish
  * in the alarm receiver, so it is right even when the app process is gone.
@@ -42,6 +42,15 @@ object TimerNotification {
         ) {
             return
         }
+        val endTime = state.endTimeMillis
+        val now = System.currentTimeMillis()
+        val running = endTime != null && endTime > now
+        val paused = state.remainingSecAtPause != null
+        if (!running && !paused) {
+            // Idle (or a finish the receiver is about to count): no notification.
+            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+            return
+        }
         ensureChannel(context)
 
         val openApp = PendingIntent.getActivity(
@@ -61,23 +70,16 @@ object TimerNotification {
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
             .setContentText("Sets: ${state.counter}")
 
-        val endTime = state.endTimeMillis
-        val now = System.currentTimeMillis()
-        when {
-            endTime != null && endTime > now -> builder
+        if (running) {
+            builder
                 .setContentTitle("Resting")
                 .setWhen(endTime)
                 .setShowWhen(true)
                 .setUsesChronometer(true)
                 .setChronometerCountDown(true)
-
-            state.remainingSecAtPause != null -> builder
-                .setContentTitle("Paused · ${formatTime(state.remainingSecAtPause)}")
-                .setShowWhen(false)
-
-            // Includes an end time already passed: the receiver is about to finish it.
-            else -> builder
-                .setContentTitle("Ready · ${formatTime(state.selectedDurationSec)}")
+        } else {
+            builder
+                .setContentTitle("Paused · ${formatTime(state.remainingSecAtPause ?: 0)}")
                 .setShowWhen(false)
         }
 
