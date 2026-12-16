@@ -213,6 +213,8 @@ class TimerE2ETest {
             node("counterReset").performClick()
 
             waitForText("counterText", "Sets: 0")
+            // The UI updates at once; the DataStore write is async, so wait for it.
+            waitUntil(timeoutMs = 5_000) { runBlocking { TimerStore(context).current().counter } == 0 }
             val persisted = runBlocking { TimerStore(context).current().counter }
             assertEquals(0, persisted)
         }
