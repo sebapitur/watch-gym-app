@@ -3,6 +3,7 @@ package com.sebastianpitur.wearresttimer.presentation
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.sebastianpitur.wearresttimer.alarm.Bell
 import com.sebastianpitur.wearresttimer.alarm.RestAlarmReceiver
 import com.sebastianpitur.wearresttimer.data.TimerState
 import com.sebastianpitur.wearresttimer.data.TimerStore
@@ -24,6 +25,9 @@ data class TimerUiState(
     val isRunning: Boolean = false,
     /** Deadline of the current rest; null unless [isRunning]. */
     val endTimeMillis: Long? = null,
+    /** The finish bell's settings (phone only). */
+    val bellVolumePercent: Int = TimerStore.DEFAULT_BELL_VOLUME_PERCENT,
+    val vibrateOnly: Boolean = false,
 )
 
 class TimerViewModel(application: Application) : AndroidViewModel(application) {
@@ -155,6 +159,19 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.resetCounter() }
     }
 
+    /** Phone only. Also plays the bell once, so the new volume can be heard. */
+    fun setBellVolume(percent: Int) {
+        _uiState.update { it.copy(bellVolumePercent = percent) }
+        Bell.preview(appContext, percent)
+        viewModelScope.launch { store.setBellVolume(percent) }
+    }
+
+    /** Phone only. */
+    fun setVibrateOnly(value: Boolean) {
+        _uiState.update { it.copy(vibrateOnly = value) }
+        viewModelScope.launch { store.setVibrateOnly(value) }
+    }
+
     fun onAppVisible() {
         viewModelScope.launch {
             syncFromStore()
@@ -170,6 +187,9 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
     private fun applyPersistedState(state: TimerState) {
         val now = System.currentTimeMillis()
         val endTime = state.endTimeMillis
+        _uiState.update {
+            it.copy(bellVolumePercent = state.bellVolumePercent, vibrateOnly = state.vibrateOnly)
+        }
         when {
             endTime != null && endTime > now -> {
                 val remaining = remainingFromEnd(endTime, now)
