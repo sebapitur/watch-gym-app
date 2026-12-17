@@ -15,14 +15,15 @@ The same APK installs on both. The manifest marks `android.hardware.type.watch` 
   - Two parts do this. `AmbientLifecycleObserver` keeps the activity on the dimmed screen. An Ongoing Activity, attached to the timer notification, stops Wear OS 5+ from going back to the watch face after a while. Without the notification permission (asked for on launch, API 33+) the second part doesn't work.
   - The 15 minutes use the notification's own timeout (`setTimeoutAfter`), so nothing has to run in the background.
 - **Phone only:**
-  - When the alarm fires, the phone also rings a short two-strike bell (`res/raw/bell.wav`, about 2 s, generated). It plays on the alarm stream at 40% volume, so it also rings with the phone on silent. The receiver keeps its broadcast open until the bell has finished playing (at most 4 s).
+  - When the alarm fires, the phone also rings a short two-strike bell (`res/raw/bell.wav`, about 2 s, generated). It plays on the alarm stream, so it also rings with the phone on silent. The receiver keeps its broadcast open until the bell has finished playing (at most 4 s).
+  - A row above ▶ (next to the set number in landscape, to leave room for the countdown) sets how the finish sounds. The **Bell** slider sets the bell's volume from 10% to 100% in steps of 10 (default 40%). It is a share of the phone's own alarm volume, so 100% is as loud as the phone's alarms. Letting go of the slider plays the bell once, so the new volume can be heard. **Vibrate only** turns the bell off and keeps the vibration; turning it off again brings back the volume picked before. Both can be changed at any time, also during a rest, and Reset doesn't touch them.
   - An ongoing notification (channel `rest_timer_status_v2`, default importance, no sound or vibration of its own) shows the timer, also on the lock screen, only while it is running or paused. It uses a custom layout (`res/layout/notification_timer*.xml`) with a large countdown: a `Chronometer` counting down to the end time while running, or the fixed time while paused, next to "Resting"/"Paused" and `Set: N`. It is removed on finish, Reset and preset changes. The ViewModel's store collector re-posts it on every change, and the alarm receiver re-posts it after a finish, so it stays right when the app is closed. The app asks for `POST_NOTIFICATIONS` on launch (API 33+, on the watch too).
 - Picking a preset while paused resets to "ready" with the new duration. Presets are disabled while the timer runs.
 - **Reliability:** the finish comes from a one-shot exact alarm (`AlarmManager`), so it still fires when the screen sleeps or the app is swiped away. The receiver uses `goAsync()` with an IO coroutine. Running it on the main thread caused an ANR earlier.
 - Finishing is idempotent (`TimerStore.finishIfActive`). The alarm receiver, the on-screen ticker and the app reopening can all see the finish, but it is counted once.
 - **Vibration belongs to the alarm receiver alone.** It vibrates every time the alarm fires on time (at most 60 s late), whether or not it was the path that counted the set. Pause, reset and preset changes cancel the alarm, so a fired alarm always means the current run ended. The vibration uses `USAGE_ALARM`. Don't move it back to "whoever wins `finishIfActive`": the on-screen ticker usually wins by a few ms, and its own store write makes the collector cancel the ticker before it can vibrate. That bug made the watch go silent.
 - **Energy:** no network, sensors, wake locks or background service (the `WAKE_LOCK` permission is only there because `AmbientLifecycleObserver` requires it). The 1s ticker runs only while the app is open, and it doesn't wake a dozing watch.
-- **Persistence:** DataStore stores the selected duration, the counter, `endTimeMillis`, the remaining seconds at pause and the time of the last timer activity (for the session).
+- **Persistence:** DataStore stores the selected duration, the counter, `endTimeMillis`, the remaining seconds at pause, the time of the last timer activity (for the session), and the phone's bell volume and vibrate-only setting.
 
 ## Code
 | File | Role |
@@ -33,11 +34,13 @@ The same APK installs on both. The manifest marks `android.hardware.type.watch` 
 | `.../presentation/CountdownOutline.kt` | Rounded-rect countdown outline and `formatTime`, shared by both screens |
 | `.../presentation/TimerViewModel.kt` | UI state, start/pause/reset, ticker, restore on reopen |
 | `.../data/TimerStore.kt` | DataStore persistence and atomic transitions |
-| `.../alarm/RestAlarmReceiver.kt` | Exact alarm scheduling, finish, vibration, and the bell (phone) |
+| `.../alarm/RestAlarmReceiver.kt` | Exact alarm scheduling, finish, vibration, and when the bell rings (phone) |
+| `.../alarm/Bell.kt` | Plays the bell, for a finish and as the volume preview (phone) |
 | `.../notification/TimerNotification.kt` | The ongoing notification: lock-screen timer (phone), Ongoing Activity (watch) |
 | `.../MainActivity.kt` | Entry point. Picks the watch or phone screen. Test hook: intent extra `test_duration_sec` |
-| `app/src/androidTest/.../TimerE2ETest.kt` | 8 Compose E2E tests using real clicks on test tags |
+| `app/src/androidTest/.../TimerE2ETest.kt` | 9 Compose E2E tests using real clicks on test tags (the bell settings one is skipped on the watch) |
 | `app/src/test/.../TimerStoreTest.kt`, `TimerViewModelTest.kt` | JVM unit tests (Robolectric) for the store and the E2E scenarios at ViewModel level |
+| `app/src/test/.../RestAlarmReceiverTest.kt` | JVM unit tests for the finish: vibration, bell volume and vibrate only, as a phone and as a watch |
 | `app/src/test/.../WorkoutSessionTest.kt` | JVM unit tests for the workout session and its notification, as a watch and as a phone |
 
 ## Tests
@@ -73,7 +76,7 @@ adb -s <ip>:<port> shell am start -S -n com.sebastianpitur.wearresttimer/.MainAc
 ```
 
 ## Status
-- Phone emulator (`phone_35`): all E2E tests pass. The finish double pulse plays with the app in the background (`usage: ALARM` in `dumpsys vibrator_manager`).
+- Phone emulator (`phone_35`): all E2E tests pass. The finish double pulse plays with the app in the background (`usage: ALARM` in `dumpsys vibrator_manager`). The bell follows the slider there too (0 dB at 100%, -8 dB at 40%, -20 dB at 10% in `dumpsys media.audio_flinger`), and with Vibrate only there is no bell. Not yet checked by ear on a real phone. Use rests of at least 5 s for such checks: Android delivers alarms set for sooner than that late.
 - Real watch: 3 of the 9 E2E tests (the ones that wait for the countdown to tick) time out. The watch probably sleeps or goes into display offload during the test. They were never run on the watch before, so it's not yet known whether this is a regression.
 - Emulator: all E2E tests pass. With the app in the background, the timer still finishes and there is no ANR. Manual checks of ↺, pause→preset→resume and the vertical preset layout pass.
 - Xiaomi Watch 5 (Android 16 / Wear OS 6): the exact alarm fires on time, and the finish vibrates with the screen on and with it off (checked in `dumpsys vibrator_manager`).

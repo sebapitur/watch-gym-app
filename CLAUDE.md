@@ -39,7 +39,7 @@ adb shell am start -n com.sebastianpitur.wearresttimer/.MainActivity --ei test_d
 2. `RestAlarmReceiver` is fired by an exact alarm at the end time, also with the screen off or the app closed.
 3. `TimerNotification.update(context, state)` renders the notification from a `TimerState`. The ViewModel's collector calls it on every store change, and the receiver calls it after a finish, when the app may be closed.
 
-**A finish can be seen by the ticker, the receiver and a reopened app at once.** `TimerStore.finishIfActive(expectedEnd)` makes sure the set is counted only once. The vibration and the phone's bell belong to the receiver alone, whichever path counted the set. Moving them to "whoever finished first" is what once made the watch go silent. This relies on pause, reset and preset changes cancelling the alarm, so any new way to stop a rest must call `RestAlarmReceiver.cancel` too.
+**A finish can be seen by the ticker, the receiver and a reopened app at once.** `TimerStore.finishIfActive(expectedEnd)` makes sure the set is counted only once. The vibration and the phone's bell belong to the receiver alone, whichever path counted the set (the only other bell is the volume slider's preview, `Bell.preview`). Moving them to "whoever finished first" is what once made the watch go silent. This relies on pause, reset and preset changes cancelling the alarm, so any new way to stop a rest must call `RestAlarmReceiver.cancel` too.
 
 **Workout session (watch).** `TimerState.sessionEndMillis()` derives the session from the last timer activity plus 15 minutes. While it is active, two things keep the app open: `AmbientLifecycleObserver` (shows `AmbientTimerScreen`) and an Ongoing Activity attached to the notification, which expires through the notification's `setTimeoutAfter`. On phones the notification shows only while a rest is running or paused.
 
@@ -48,7 +48,7 @@ adb shell am start -n com.sebastianpitur.wearresttimer/.MainActivity --ei test_d
 ## Tests
 
 - `TimerViewModelTest` covers the same scenarios as `TimerE2ETest` at ViewModel level, so CI still checks them. Keep the two in step.
-- The DataStore is process-wide: unit tests reset it with `resetForTest()` and E2E tests with `clearTimerStore()`. Both go through `TimerStore.reset()`, so a new stored field must be cleared there or in those helpers.
+- The DataStore is process-wide: unit tests reset it with `resetForTest()` and E2E tests with `clearTimerStore()`. Both go through `TimerStore.reset()`, so a new stored field must be cleared there or in those helpers. Settings that Reset must keep (preset, bell volume, vibrate only) belong in the helpers.
 - In ViewModel tests, use the `eventually { }` helper instead of sleeping: the ViewModel runs on Robolectric's main looper and DataStore on its own IO thread.
 - `WorkoutSessionTest` switches between watch and phone by setting `FEATURE_WATCH` on the shadow package manager.
 - Tests don't check that the device actually vibrates. Check that with `adb shell dumpsys vibrator_manager` after a finish.

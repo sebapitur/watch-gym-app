@@ -82,6 +82,30 @@ class TimerStoreTest {
     }
 
     @Test
+    fun bellVolume_staysBetweenTenAndAHundredPercent() = runBlocking {
+        store.setBellVolume(70)
+        assertEquals(70, store.current().bellVolumePercent)
+        store.setBellVolume(0)
+        assertEquals(10, store.current().bellVolumePercent)
+        store.setBellVolume(150)
+        assertEquals(100, store.current().bellVolumePercent)
+    }
+
+    @Test
+    fun bellSettings_surviveResetFinishAndPresetChanges() = runBlocking {
+        store.setBellVolume(80)
+        store.setVibrateOnly(true)
+        store.start(endTimeMillis = 5_000L)
+        store.finishIfActive(5_000L)
+        store.selectDuration(60)
+        store.reset()
+        assertEquals(
+            TimerState(selectedDurationSec = 60, bellVolumePercent = 80, vibrateOnly = true),
+            store.current(),
+        )
+    }
+
+    @Test
     fun shownSets_startAtOne_andGoUpWhenARestEnds() = runBlocking {
         assertEquals("before the first rest", 1, shownSets(store.current().counter))
         store.start(endTimeMillis = 5_000L)
@@ -138,4 +162,6 @@ class TimerStoreTest {
 suspend fun TimerStore.resetForTest() {
     reset()
     setSelectedDuration(TimerStore.DEFAULT_DURATION_SEC)
+    setBellVolume(TimerStore.DEFAULT_BELL_VOLUME_PERCENT)
+    setVibrateOnly(false)
 }
