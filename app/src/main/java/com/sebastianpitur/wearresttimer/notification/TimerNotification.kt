@@ -79,7 +79,7 @@ object TimerNotification {
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-            .setContentText("Sets: ${shownSets(state.counter)}")
+            .setContentText("Set: ${shownSets(state.counter)}")
 
         val status = when {
             running -> "Resting"
@@ -94,7 +94,7 @@ object TimerNotification {
         val chronoBase = SystemClock.elapsedRealtime() + ((endTime ?: now) - now)
         fun timerViews(layout: Int) = RemoteViews(context.packageName, layout).apply {
             setTextViewText(R.id.status, status)
-            setTextViewText(R.id.sets, "Sets: ${shownSets(state.counter)}")
+            setTextViewText(R.id.sets, "Set: ${shownSets(state.counter)}")
             if (running) {
                 setViewVisibility(R.id.countdown, View.VISIBLE)
                 setViewVisibility(R.id.paused_time, View.GONE)
@@ -120,7 +120,7 @@ object TimerNotification {
             val part = when {
                 running -> Status.TimerPart(chronoBase)
                 paused -> Status.TextPart("$status $pausedText")
-                else -> Status.TextPart("Sets: ${shownSets(state.counter)}")
+                else -> Status.TextPart("Set: ${shownSets(state.counter)}")
             }
             // Adds its data to the builder, so it has to come before build().
             OngoingActivity.Builder(context, NOTIFICATION_ID, builder)

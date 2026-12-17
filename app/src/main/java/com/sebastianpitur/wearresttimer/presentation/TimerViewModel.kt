@@ -148,18 +148,6 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun incrementCounter() {
-        val next = _uiState.value.counter + 1
-        _uiState.update { it.copy(counter = next) }
-        viewModelScope.launch { store.setCounter(next) }
-    }
-
-    fun decrementCounter() {
-        val next = (_uiState.value.counter - 1).coerceAtLeast(0)
-        _uiState.update { it.copy(counter = next) }
-        viewModelScope.launch { store.setCounter(next) }
-    }
-
     fun resetCounter() {
         // Update the displayed counter immediately as well as persisting it, so
         // the reset is never lost to an in-flight collector emission.

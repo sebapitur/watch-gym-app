@@ -70,7 +70,6 @@ fun PhoneTimerScreen(viewModel: TimerViewModel) {
             ) {
                 CounterRow(
                     counter = shownSets(state.counter),
-                    onMinus = viewModel::decrementCounter,
                     onReset = viewModel::resetCounter,
                 )
 
@@ -139,19 +138,15 @@ fun PhoneTimerScreen(viewModel: TimerViewModel) {
 @Composable
 private fun CounterRow(
     counter: Int,
-    onMinus: () -> Unit,
     onReset: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
     ) {
-        OutlinedButton(onClick = onMinus, modifier = Modifier.testTag("counterMinus")) {
-            Text("-1", fontSize = 18.sp)
-        }
         Text(
-            text = "Sets: $counter",
+            text = "Set: $counter",
             fontSize = 26.sp,
             color = Color(0xFFB7F7C0),
             modifier = Modifier.testTag("counterText"),

@@ -190,20 +190,6 @@ class TimerViewModelTest {
     }
 
     @Test
-    fun counterControls_work() {
-        val vm = newViewModel()
-        vm.decrementCounter()
-        eventually { persisted().counter == 0 && vm.uiState.value.counter == 0 }
-
-        vm.incrementCounter()
-        vm.incrementCounter()
-        eventually { persisted().counter == 2 && vm.uiState.value.counter == 2 }
-
-        vm.decrementCounter()
-        eventually { persisted().counter == 1 && vm.uiState.value.counter == 1 }
-    }
-
-    @Test
     fun counterReset_resetsNonZeroCounterToZero() = runBlocking {
         store.setCounter(5)
         val vm = newViewModel()

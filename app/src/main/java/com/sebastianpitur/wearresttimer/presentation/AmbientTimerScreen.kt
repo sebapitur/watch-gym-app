@@ -47,7 +47,7 @@ internal fun AmbientTimerScreen(state: TimerUiState, nowMillis: Long) {
             modifier = Modifier.testTag("ambientClock"),
         )
         Text(
-            text = "Sets: ${shownSets(state.counter)}",
+            text = "Set: ${shownSets(state.counter)}",
             fontSize = 14.sp,
             color = AmbientGrey,
             modifier = Modifier.testTag("ambientCounter"),
