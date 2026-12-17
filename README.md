@@ -30,6 +30,11 @@ The same APK installs on both. The manifest marks `android.hardware.type.watch` 
 | `.../notification/TimerNotification.kt` | The ongoing lock-screen notification (phone) |
 | `.../MainActivity.kt` | Entry point. Picks the watch or phone screen. Test hook: intent extra `test_duration_sec` |
 | `app/src/androidTest/.../TimerE2ETest.kt` | 9 Compose E2E tests using real clicks on test tags |
+| `app/src/test/.../TimerStoreTest.kt`, `TimerViewModelTest.kt` | JVM unit tests (Robolectric) for the store and the E2E scenarios at ViewModel level |
+
+## Tests
+- **CI** (`.github/workflows/ci.yml`) builds the APK and runs the unit tests: `./gradlew :app:testDebugUnitTest`. It no longer runs the E2E tests, because the emulators on CI runners failed too often for reasons unrelated to the change (UI never attaching, emulator not booting).
+- **Pre-commit hook** (`.githooks/pre-commit`) runs the unit tests and the E2E tests on every connected emulator or device, when the commit touches `app/` or the build files. Enable it once per clone with `git config core.hooksPath .githooks`. With no device connected it refuses the commit. `SKIP_E2E=1 git commit ...` runs only the unit tests, and `git commit --no-verify` skips the hook.
 
 ## Toolchain (macOS, CLI only)
 - SDK: `/opt/homebrew/share/android-commandlinetools`. `local.properties` (gitignored) points to it.
