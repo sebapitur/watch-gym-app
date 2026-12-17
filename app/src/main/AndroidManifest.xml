@@ -7,7 +7,10 @@
         android:required="false" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Phone only: the ongoing timer notification (asked for at runtime on API 33+). -->
+    <!-- Required by AmbientLifecycleObserver (watch). The app takes no wake lock itself. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The ongoing timer notification (asked for at runtime on API 33+). On the watch it
+         carries the Ongoing Activity that keeps the app open during a workout. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Timer/alarm use case: allows exact alarms for rest timer completion. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />

@@ -22,6 +22,8 @@ data class TimerUiState(
     val remainingSec: Int = TimerStore.DEFAULT_DURATION_SEC,
     val counter: Int = 0,
     val isRunning: Boolean = false,
+    /** Deadline of the current rest; null unless [isRunning]. */
+    val endTimeMillis: Long? = null,
 )
 
 class TimerViewModel(application: Application) : AndroidViewModel(application) {
@@ -41,7 +43,8 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             store.state.collect { persisted ->
                 applyPersistedState(persisted)
-                // Phone only (no-op on the watch): mirror every change on the lock screen.
+                // Mirror every change: the phone's lock-screen timer, and on the watch the
+                // Ongoing Activity that keeps the app open during a workout.
                 TimerNotification.update(appContext, persisted)
             }
         }
@@ -122,7 +125,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         val remaining = _uiState.value.remainingSec.coerceAtLeast(0)
         tickerJob?.cancel()
         RestAlarmReceiver.cancel(appContext)
-        _uiState.update { it.copy(isRunning = false, remainingSec = remaining) }
+        _uiState.update { it.copy(isRunning = false, remainingSec = remaining, endTimeMillis = null) }
         viewModelScope.launch { store.pause(remaining) }
     }
 
@@ -138,6 +141,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                     remainingSec = state.selectedDurationSec,
                     counter = state.counter,
                     isRunning = false,
+                    endTimeMillis = null,
                 )
             }
         }
@@ -159,7 +163,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         // Update the displayed counter immediately as well as persisting it, so
         // the reset is never lost to an in-flight collector emission.
         _uiState.update { it.copy(counter = 0) }
-        viewModelScope.launch { store.setCounter(0) }
+        viewModelScope.launch { store.resetCounter() }
     }
 
     fun onAppVisible() {
@@ -202,6 +206,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                         remainingSec = state.selectedDurationSec,
                         counter = state.counter,
                         isRunning = false,
+                        endTimeMillis = null,
                     )
                 }
                 viewModelScope.launch {
@@ -215,6 +220,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                             remainingSec = fresh.selectedDurationSec,
                             counter = fresh.counter,
                             isRunning = false,
+                            endTimeMillis = null,
                         )
                     }
                 }
@@ -228,6 +234,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                         remainingSec = state.remainingSecAtPause.coerceAtLeast(0),
                         counter = state.counter,
                         isRunning = false,
+                        endTimeMillis = null,
                     )
                 }
             }
@@ -240,6 +247,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                         remainingSec = state.selectedDurationSec,
                         counter = state.counter,
                         isRunning = false,
+                        endTimeMillis = null,
                     )
                 }
             }
@@ -252,7 +260,13 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
             while (true) {
                 val now = System.currentTimeMillis()
                 val remaining = remainingFromEnd(endTimeMillis, now)
-                _uiState.update { it.copy(remainingSec = remaining, isRunning = remaining > 0) }
+                _uiState.update {
+                    it.copy(
+                        remainingSec = remaining,
+                        isRunning = remaining > 0,
+                        endTimeMillis = endTimeMillis.takeIf { remaining > 0 },
+                    )
+                }
                 if (remaining <= 0) {
                     // Alarm/receiver is source of truth for finish+count+haptics.
                     // On reopen/active path we finalize idempotently if needed.
@@ -264,6 +278,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                             remainingSec = fresh.selectedDurationSec,
                             counter = fresh.counter,
                             isRunning = false,
+                            endTimeMillis = null,
                         )
                     }
                     break

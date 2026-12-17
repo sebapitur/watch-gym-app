@@ -27,9 +27,15 @@ import androidx.wear.compose.material.CompactButton
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 
+/** @param ambientNowMillis the time to show on the dimmed screen, or null when fully on. */
 @Composable
-fun TimerScreen(viewModel: TimerViewModel) {
+fun TimerScreen(viewModel: TimerViewModel, ambientNowMillis: Long? = null) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    if (ambientNowMillis != null) {
+        AmbientTimerScreen(state = state, nowMillis = ambientNowMillis)
+        return
+    }
 
     val total = state.selectedDurationSec.coerceAtLeast(1)
     val remaining = state.remainingSec.coerceIn(0, total)

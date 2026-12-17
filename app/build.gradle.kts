@@ -75,6 +75,11 @@ dependencies {
     implementation(libs.androidx.wear.compose.material)
     implementation(libs.androidx.wear.compose.foundation)
     implementation(libs.androidx.wear.tooling.preview)
+    implementation(libs.androidx.wear)
+    implementation(libs.androidx.wear.ongoing)
+    // Not used directly: androidx.wear pulls in fragment 1.2.4, which fails the release
+    // lint check (InvalidFragmentVersionForActivityResult).
+    implementation(libs.androidx.fragment)
     implementation(libs.androidx.datastore.preferences)
 
     testImplementation(libs.junit)

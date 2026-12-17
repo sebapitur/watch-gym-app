@@ -34,11 +34,11 @@ class TimerStoreTest {
     fun selectDuration_clearsRunningAndPausedState() = runBlocking {
         store.start(endTimeMillis = 123L)
         store.selectDuration(60)
-        assertEquals(TimerState(selectedDurationSec = 60), store.current())
+        assertEquals(TimerState(selectedDurationSec = 60), timerState())
 
         store.pause(remainingSec = 30)
         store.selectDuration(90)
-        assertEquals(TimerState(selectedDurationSec = 90), store.current())
+        assertEquals(TimerState(selectedDurationSec = 90), timerState())
     }
 
     @Test
@@ -77,7 +77,7 @@ class TimerStoreTest {
         store.setCounter(4)
         store.start(endTimeMillis = 5_000L)
         store.clearRunning()
-        assertEquals(TimerState(selectedDurationSec = 60, counter = 4), store.current())
+        assertEquals(TimerState(selectedDurationSec = 60, counter = 4), timerState())
     }
 
     @Test
@@ -98,7 +98,7 @@ class TimerStoreTest {
         assertFalse(store.finishIfActive(5_000L))
         assertFalse(store.finishIfActive())
 
-        assertEquals(TimerState(selectedDurationSec = 90, counter = 1), store.current())
+        assertEquals(TimerState(selectedDurationSec = 90, counter = 1), timerState())
     }
 
     @Test
@@ -116,11 +116,14 @@ class TimerStoreTest {
         assertFalse(store.finishIfActive())
         assertEquals(0, store.current().counter)
     }
+
+    /** The stored state without the session timestamp, which WorkoutSessionTest covers. */
+    private suspend fun timerState() = store.current().copy(lastActivityMillis = null)
 }
 
 /** Puts the (process-wide) DataStore back to its defaults between tests. */
 suspend fun TimerStore.resetForTest() {
     clearRunning()
-    setCounter(0)
+    resetCounter() // also ends the workout session
     setSelectedDuration(TimerStore.DEFAULT_DURATION_SEC)
 }

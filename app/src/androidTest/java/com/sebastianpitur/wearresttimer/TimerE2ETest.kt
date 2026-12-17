@@ -301,6 +301,6 @@ class TimerE2ETest {
 private suspend fun Context.clearTimerStore() {
     val store = TimerStore(this)
     store.clearRunning()
-    store.setCounter(0)
+    store.resetCounter() // also ends the workout session
     store.setSelectedDuration(TimerStore.DEFAULT_DURATION_SEC)
 }

@@ -18,7 +18,20 @@ data class TimerState(
     val counter: Int = 0,
     val endTimeMillis: Long? = null,
     val remainingSecAtPause: Int? = null,
-)
+    /** Last start, pause, reset or finish of the current workout; null when there is none. */
+    val lastActivityMillis: Long? = null,
+) {
+    /**
+     * When the current workout session ends if nothing else happens, or null without one.
+     * A session starts with the first rest and also covers the time between rests; the
+     * watch keeps the app open for as long as it lasts.
+     */
+    fun sessionEndMillis(): Long? =
+        (endTimeMillis ?: lastActivityMillis)?.plus(TimerStore.SESSION_IDLE_MS)
+
+    fun isSessionActive(nowMillis: Long): Boolean =
+        sessionEndMillis()?.let { nowMillis < it } ?: false
+}
 
 class TimerStore(private val context: Context) {
 
@@ -28,6 +41,7 @@ class TimerStore(private val context: Context) {
             counter = prefs[COUNTER] ?: 0,
             endTimeMillis = prefs[END_TIME_MILLIS],
             remainingSecAtPause = prefs[REMAINING_SEC_AT_PAUSE],
+            lastActivityMillis = prefs[LAST_ACTIVITY_MILLIS],
         )
     }
 
@@ -59,6 +73,16 @@ class TimerStore(private val context: Context) {
         }
     }
 
+    /** Counter reset (the ↺ button). With no rest running or paused it also ends the session. */
+    suspend fun resetCounter() {
+        context.timerDataStore.edit { prefs ->
+            prefs[COUNTER] = 0
+            if (prefs[END_TIME_MILLIS] == null && prefs[REMAINING_SEC_AT_PAUSE] == null) {
+                prefs.remove(LAST_ACTIVITY_MILLIS)
+            }
+        }
+    }
+
     suspend fun incrementCounter() {
         context.timerDataStore.edit { prefs ->
             val current = prefs[COUNTER] ?: 0
@@ -70,6 +94,7 @@ class TimerStore(private val context: Context) {
         context.timerDataStore.edit { prefs ->
             prefs[END_TIME_MILLIS] = endTimeMillis
             prefs.remove(REMAINING_SEC_AT_PAUSE)
+            prefs[LAST_ACTIVITY_MILLIS] = System.currentTimeMillis()
         }
     }
 
@@ -77,6 +102,7 @@ class TimerStore(private val context: Context) {
         context.timerDataStore.edit { prefs ->
             prefs.remove(END_TIME_MILLIS)
             prefs[REMAINING_SEC_AT_PAUSE] = remainingSec.coerceAtLeast(0)
+            prefs[LAST_ACTIVITY_MILLIS] = System.currentTimeMillis()
         }
     }
 
@@ -84,6 +110,10 @@ class TimerStore(private val context: Context) {
         context.timerDataStore.edit { prefs ->
             prefs.remove(END_TIME_MILLIS)
             prefs.remove(REMAINING_SEC_AT_PAUSE)
+            // Extends a running session, but a Reset on its own doesn't start one.
+            if (prefs[LAST_ACTIVITY_MILLIS] != null) {
+                prefs[LAST_ACTIVITY_MILLIS] = System.currentTimeMillis()
+            }
         }
     }
 
@@ -103,6 +133,9 @@ class TimerStore(private val context: Context) {
                 prefs[SELECTED_DURATION_SEC] = selected
                 prefs.remove(END_TIME_MILLIS)
                 prefs.remove(REMAINING_SEC_AT_PAUSE)
+                // The deadline, not now: a finish handled much later (e.g. on reopening
+                // the next day) must not look like a workout in progress.
+                prefs[LAST_ACTIVITY_MILLIS] = activeEnd
                 finished = true
             }
         }
@@ -112,9 +145,13 @@ class TimerStore(private val context: Context) {
     companion object {
         const val DEFAULT_DURATION_SEC = 120
 
+        /** A workout session ends by itself this long after the last timer activity. */
+        const val SESSION_IDLE_MS = 15 * 60_000L
+
         private val SELECTED_DURATION_SEC = intPreferencesKey("selected_duration_sec")
         private val COUNTER = intPreferencesKey("counter")
         private val END_TIME_MILLIS = longPreferencesKey("end_time_millis")
         private val REMAINING_SEC_AT_PAUSE = intPreferencesKey("remaining_sec_at_pause")
+        private val LAST_ACTIVITY_MILLIS = longPreferencesKey("last_activity_millis")
     }
 }

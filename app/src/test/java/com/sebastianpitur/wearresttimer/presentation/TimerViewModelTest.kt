@@ -212,6 +212,28 @@ class TimerViewModelTest {
     }
 
     @Test
+    fun counterReset_whenIdle_endsTheWorkoutSession() = runBlocking {
+        store.start(endTimeMillis = System.currentTimeMillis() + 30_000L)
+        store.clearRunning()
+        assertNotNull(persisted().lastActivityMillis)
+
+        val vm = newViewModel()
+        vm.resetCounter()
+        eventually { persisted().lastActivityMillis == null }
+    }
+
+    @Test
+    fun endTime_isKnownOnlyWhileRunning() {
+        val vm = newViewModel()
+        vm.startOrResume()
+        eventually { vm.uiState.value.isRunning && vm.uiState.value.endTimeMillis != null }
+        assertEquals(persisted().endTimeMillis, vm.uiState.value.endTimeMillis)
+
+        vm.pause()
+        assertNull(vm.uiState.value.endTimeMillis)
+    }
+
+    @Test
     fun setDurationForTest_doesNotTouchARunningTimer() = runBlocking {
         val end = System.currentTimeMillis() + 30_000L
         store.start(endTimeMillis = end)
