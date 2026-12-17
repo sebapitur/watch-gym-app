@@ -63,7 +63,8 @@ adb shell am start -n com.sebastianpitur.wearresttimer/.MainActivity [--ei test_
 - Emulator: all 9 E2E tests pass. With the app in the background, the timer still finishes and there is no ANR. Manual checks of ↺, pause→preset→resume and the vertical preset layout pass.
 - Xiaomi Watch 5 (Android 16 / Wear OS 6): the exact alarm fires on time, and the finish vibrates with the screen on and with it off (checked in `dumpsys vibrator_manager`).
 - Staying open during a workout: checked on the `wearos_5` emulator (API 34) while resting, paused and between rests. The finish vibrates while dimmed, and the watch face comes back once the session has ended. To check it, run `adb shell input keyevent KEYCODE_SLEEP` and see which activity is resumed after 60 s (`wear_activity_auto_resume_timeout_ms`).
-- **Not yet tested on the real watch:** staying open during a workout, finishing after swipe-away, reopening while running or after a finish, and how easy ↺ and the presets are to hit.
+- Staying open on the Xiaomi Watch 5 (always-on display off, so the screen goes black instead of dimmed): the app is still there after 2 minutes with the screen off between rests, and while paused. The finish vibrates with the screen off, and after ↺ the watch face comes back. The watch drops wireless adb when it dozes, so run checks from a script on the watch (`nohup`) and read `logcat -b events` afterwards.
+- **Not yet tested on the real watch:** the dimmed screen (needs always-on display), the 15-minute session timeout, finishing after swipe-away, reopening while running or after a finish, and how easy ↺ and the presets are to hit.
 
 ## Next steps
 1. Run the remaining device checks above.
