@@ -34,8 +34,7 @@ class WorkoutSessionTest {
     fun setUp() = runBlocking { store.resetForTest() }
 
     @Test
-    fun session_startsWithTheFirstRest_notWithAReset() = runBlocking {
-        store.clearRunning()
+    fun session_startsWithTheFirstRest() = runBlocking {
         assertNull(store.current().sessionEndMillis())
 
         store.start(now() + 60_000)
@@ -71,10 +70,27 @@ class WorkoutSessionTest {
         store.resetCounter()
         assertTrue("paused", store.current().isSessionActive(now()))
 
-        store.clearRunning()
+        store.selectDuration(60)
         assertTrue("idle, before the reset", store.current().isSessionActive(now()))
         store.resetCounter()
         assertNull("idle, after the reset", store.current().sessionEndMillis())
+    }
+
+    @Test
+    fun reset_endsTheSession_whateverTheTimerIsDoing() = runBlocking {
+        store.start(now() + 60_000)
+        store.reset()
+        assertNull("running", store.current().sessionEndMillis())
+
+        store.pause(30)
+        store.reset()
+        assertNull("paused", store.current().sessionEndMillis())
+
+        val finished = now() - 1_000
+        store.start(finished)
+        store.finishIfActive(finished)
+        store.reset()
+        assertNull("between rests", store.current().sessionEndMillis())
     }
 
     @Test

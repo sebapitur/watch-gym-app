@@ -72,28 +72,25 @@ class TimerStoreTest {
     }
 
     @Test
-    fun clearRunning_keepsCounterAndPreset() = runBlocking {
+    fun reset_stopsTheRest_andGoesBackToSetOne_butKeepsThePreset() = runBlocking {
         store.selectDuration(60)
         store.setCounter(4)
         store.start(endTimeMillis = 5_000L)
-        store.clearRunning()
-        assertEquals(TimerState(selectedDurationSec = 60, counter = 4), timerState())
+        store.reset()
+        assertEquals(TimerState(selectedDurationSec = 60), store.current())
+        assertEquals(1, shownSets(store.current().counter))
     }
 
     @Test
-    fun clearRunning_canAlsoResetTheCounter() = runBlocking {
-        store.selectDuration(60)
-        store.setCounter(4)
+    fun shownSets_startAtOne_andGoUpWhenARestEnds() = runBlocking {
+        assertEquals("before the first rest", 1, shownSets(store.current().counter))
         store.start(endTimeMillis = 5_000L)
-        store.clearRunning(resetCounter = true)
-        assertEquals(TimerState(selectedDurationSec = 60), timerState())
-    }
-
-    @Test
-    fun shownSets_startAtOne() {
-        assertEquals("before the first rest", 1, shownSets(0))
-        assertEquals("during the first rest", 1, shownSets(1))
-        assertEquals("second rest", 2, shownSets(2))
+        assertEquals("during the first rest", 1, shownSets(store.current().counter))
+        store.pause(remainingSec = 3)
+        store.start(endTimeMillis = 9_000L)
+        assertEquals("still the first rest, resumed", 1, shownSets(store.current().counter))
+        store.finishIfActive(9_000L)
+        assertEquals("after the first rest", 2, shownSets(store.current().counter))
     }
 
     @Test
@@ -106,19 +103,9 @@ class TimerStoreTest {
     }
 
     @Test
-    fun start_countsOnlyWhenAskedTo() = runBlocking {
-        assertEquals(1, store.start(endTimeMillis = 5_000L, countSet = true))
-        assertEquals(1, store.current().counter)
-
-        store.pause(remainingSec = 3)
-        assertEquals("a resumed rest is the same set", 1, store.start(endTimeMillis = 9_000L))
-        assertEquals(1, store.current().counter)
-    }
-
-    @Test
-    fun finishIfActive_finishesOnce_withoutCounting() = runBlocking {
+    fun finishIfActive_countsOnce() = runBlocking {
         store.selectDuration(90)
-        store.start(endTimeMillis = 5_000L, countSet = true)
+        store.start(endTimeMillis = 5_000L)
 
         assertTrue(store.finishIfActive(5_000L))
         assertFalse(store.finishIfActive(5_000L))
@@ -149,7 +136,6 @@ class TimerStoreTest {
 
 /** Puts the (process-wide) DataStore back to its defaults between tests. */
 suspend fun TimerStore.resetForTest() {
-    clearRunning()
-    resetCounter() // also ends the workout session
+    reset()
     setSelectedDuration(TimerStore.DEFAULT_DURATION_SEC)
 }
