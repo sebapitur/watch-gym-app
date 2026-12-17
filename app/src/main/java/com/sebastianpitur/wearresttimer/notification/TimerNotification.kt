@@ -57,7 +57,7 @@ object TimerNotification {
         val isPhone = isPhone(context)
         val show = if (isPhone) running || paused else state.isSessionActive(now)
         if (!show) {
-            // Phone: idle (or a finish the receiver is about to count). Watch: no workout.
+            // Phone: idle (or a finish the receiver is about to handle). Watch: no workout.
             NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
             return
         }

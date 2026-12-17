@@ -90,9 +90,19 @@ class TimerStoreTest {
     }
 
     @Test
-    fun finishIfActive_countsOnce() = runBlocking {
+    fun start_countsOnlyWhenAskedTo() = runBlocking {
+        assertEquals(1, store.start(endTimeMillis = 5_000L, countSet = true))
+        assertEquals(1, store.current().counter)
+
+        store.pause(remainingSec = 3)
+        assertEquals("a resumed rest is the same set", 1, store.start(endTimeMillis = 9_000L))
+        assertEquals(1, store.current().counter)
+    }
+
+    @Test
+    fun finishIfActive_finishesOnce_withoutCounting() = runBlocking {
         store.selectDuration(90)
-        store.start(endTimeMillis = 5_000L)
+        store.start(endTimeMillis = 5_000L, countSet = true)
 
         assertTrue(store.finishIfActive(5_000L))
         assertFalse(store.finishIfActive(5_000L))

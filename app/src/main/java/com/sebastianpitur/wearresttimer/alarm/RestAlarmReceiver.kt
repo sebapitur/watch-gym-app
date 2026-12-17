@@ -36,7 +36,7 @@ class RestAlarmReceiver : BroadcastReceiver() {
         // A fired alarm always marks the end of the current run: pause, reset and
         // preset changes cancel it, and a restart re-schedules it with the new end
         // time. So the receiver owns the haptic whether or not it is the path that
-        // counts the set (the on-screen ticker usually gets there a few ms first).
+        // clears the run (the on-screen ticker usually gets there a few ms first).
         val lateMs = scheduledEnd?.let { System.currentTimeMillis() - it } ?: 0L
         val onTime = lateMs <= MAX_LATE_VIBRATE_MS
         if (onTime) {
@@ -48,7 +48,7 @@ class RestAlarmReceiver : BroadcastReceiver() {
         receiverScope.launch {
             try {
                 val store = TimerStore(appContext)
-                // Counts the set unless the on-screen ticker already did (idempotent).
+                // Clears the run unless the on-screen ticker already did (idempotent).
                 store.finishIfActive(scheduledEnd)
                 TimerNotification.update(appContext, store.current())
                 // Hold the broadcast until the bell is done, so the process isn't
@@ -66,7 +66,7 @@ class RestAlarmReceiver : BroadcastReceiver() {
         const val EXTRA_END_TIME_MILLIS = "extra_end_time_millis"
         private const val REQUEST_CODE = 1001
         // A finish alarm delivered much later than its deadline (e.g. heavily
-        // deferred by the system) still counts the set but does not buzz.
+        // deferred by the system) still clears the run but does not buzz.
         private const val MAX_LATE_VIBRATE_MS = 60_000L
 
         private const val BELL_MAX_WAIT_MS = 4_000L
@@ -99,7 +99,7 @@ class RestAlarmReceiver : BroadcastReceiver() {
             return done
         }
 
-        /** Finish haptic. Only the alarm receiver vibrates; in-app finish paths just count the set. */
+        /** Finish haptic. Only the alarm receiver vibrates; in-app finish paths just clear the run. */
         private fun vibrate(context: Context) {
             val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager

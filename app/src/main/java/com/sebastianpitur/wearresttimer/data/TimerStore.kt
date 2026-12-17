@@ -90,12 +90,21 @@ class TimerStore(private val context: Context) {
         }
     }
 
-    suspend fun start(endTimeMillis: Long) {
+    /**
+     * Starts (or resumes) the countdown. With [countSet], a fresh rest also counts
+     * the set in the same edit, so the counter and the running state never diverge.
+     * Returns the counter after the edit.
+     */
+    suspend fun start(endTimeMillis: Long, countSet: Boolean = false): Int {
+        var counter = 0
         context.timerDataStore.edit { prefs ->
             prefs[END_TIME_MILLIS] = endTimeMillis
             prefs.remove(REMAINING_SEC_AT_PAUSE)
             prefs[LAST_ACTIVITY_MILLIS] = System.currentTimeMillis()
+            counter = (prefs[COUNTER] ?: 0) + if (countSet) 1 else 0
+            prefs[COUNTER] = counter
         }
+        return counter
     }
 
     suspend fun pause(remainingSec: Int) {
@@ -118,7 +127,8 @@ class TimerStore(private val context: Context) {
     }
 
     /**
-     * Marks the active timer as finished once.
+     * Marks the active timer as finished once. The set was already counted when
+     * the rest started, so this only clears the running state.
      * Returns true only for the first caller that observes an active endTime.
      */
     suspend fun finishIfActive(expectedEndTimeMillis: Long? = null): Boolean {
@@ -127,9 +137,7 @@ class TimerStore(private val context: Context) {
             val activeEnd = prefs[END_TIME_MILLIS]
             val canFinish = activeEnd != null && (expectedEndTimeMillis == null || activeEnd == expectedEndTimeMillis)
             if (canFinish) {
-                val current = prefs[COUNTER] ?: 0
                 val selected = prefs[SELECTED_DURATION_SEC] ?: DEFAULT_DURATION_SEC
-                prefs[COUNTER] = current + 1
                 prefs[SELECTED_DURATION_SEC] = selected
                 prefs.remove(END_TIME_MILLIS)
                 prefs.remove(REMAINING_SEC_AT_PAUSE)
