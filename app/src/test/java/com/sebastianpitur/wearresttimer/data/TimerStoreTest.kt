@@ -81,6 +81,22 @@ class TimerStoreTest {
     }
 
     @Test
+    fun clearRunning_canAlsoResetTheCounter() = runBlocking {
+        store.selectDuration(60)
+        store.setCounter(4)
+        store.start(endTimeMillis = 5_000L)
+        store.clearRunning(resetCounter = true)
+        assertEquals(TimerState(selectedDurationSec = 60), store.current())
+    }
+
+    @Test
+    fun shownSets_startAtOne() {
+        assertEquals("before the first rest", 1, shownSets(0))
+        assertEquals("during the first rest", 1, shownSets(1))
+        assertEquals("second rest", 2, shownSets(2))
+    }
+
+    @Test
     fun counter_neverGoesNegative() = runBlocking {
         store.setCounter(-5)
         assertEquals(0, store.current().counter)

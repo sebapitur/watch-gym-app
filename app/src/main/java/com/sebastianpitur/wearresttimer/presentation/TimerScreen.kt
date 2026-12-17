@@ -26,6 +26,7 @@ import androidx.wear.compose.material.ButtonDefaults
 import androidx.wear.compose.material.CompactButton
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
+import com.sebastianpitur.wearresttimer.data.shownSets
 
 @Composable
 fun TimerScreen(viewModel: TimerViewModel) {
@@ -48,7 +49,7 @@ fun TimerScreen(viewModel: TimerViewModel) {
             verticalArrangement = Arrangement.Center,
         ) {
             CounterRow(
-                counter = state.counter,
+                counter = shownSets(state.counter),
                 onMinus = viewModel::decrementCounter,
                 onReset = viewModel::resetCounter,
             )

@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.sebastianpitur.wearresttimer.MainActivity
 import com.sebastianpitur.wearresttimer.R
 import com.sebastianpitur.wearresttimer.data.TimerState
+import com.sebastianpitur.wearresttimer.data.shownSets
 import java.util.Locale
 
 /**
@@ -71,7 +72,7 @@ object TimerNotification {
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-            .setContentText("Sets: ${state.counter}")
+            .setContentText("Sets: ${shownSets(state.counter)}")
 
         val status = if (running) "Resting" else "Paused"
         val pausedText = formatTime(state.remainingSecAtPause ?: 0)
@@ -79,7 +80,7 @@ object TimerNotification {
         val chronoBase = SystemClock.elapsedRealtime() + ((endTime ?: now) - now)
         fun timerViews(layout: Int) = RemoteViews(context.packageName, layout).apply {
             setTextViewText(R.id.status, status)
-            setTextViewText(R.id.sets, "Sets: ${state.counter}")
+            setTextViewText(R.id.sets, "Sets: ${shownSets(state.counter)}")
             if (running) {
                 setViewVisibility(R.id.countdown, View.VISIBLE)
                 setViewVisibility(R.id.paused_time, View.GONE)

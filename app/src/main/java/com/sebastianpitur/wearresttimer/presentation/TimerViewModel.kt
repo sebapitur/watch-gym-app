@@ -128,11 +128,12 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.pause(remaining) }
     }
 
+    /** The Reset button: back to the selected duration and to set 1. */
     fun resetTimer() {
         tickerJob?.cancel()
         RestAlarmReceiver.cancel(appContext)
         viewModelScope.launch {
-            store.clearRunning()
+            store.clearRunning(resetCounter = true)
             val state = store.current()
             _uiState.update {
                 it.copy(

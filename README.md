@@ -6,7 +6,8 @@ The same APK installs on both. The manifest marks `android.hardware.type.watch` 
 
 ## Behavior
 - One dark screen. At the top is the set counter (`-1`, `Sets: N`, `↺` reset). In the middle is the countdown: a rounded rectangle that fills the width from the left edge to the presets **60s / 90s / 120s**, which are stacked vertically on its right (default 120s). Its outline shows the remaining time, starting at top centre and running clockwise. At the bottom are ▶/|| and Reset.
-- **On start:** `Sets += 1` when a new rest starts (▶ from "ready"). Resuming a paused rest does not count again; picking a preset while paused clears the pause, so the next ▶ is a new rest and counts. The count is written in the same DataStore edit that starts the timer.
+- **Sets start at 1.** The app shows `Sets: 1` before and during the first rest, then one more each time a new rest starts (▶ from "ready"). Both Reset (which also resets the timer) and ↺ go back to set 1. The stored counter is the number of rests started, and `shownSets` turns it into the number shown.
+- **On start:** the counter goes up when a new rest starts. Resuming a paused rest does not count again; picking a preset while paused clears the pause, so the next ▶ is a new rest and counts. The count is written in the same DataStore edit that starts the timer.
 - **On finish:** vibrate (a double pulse: 300 ms on, 200 ms off, 300 ms on), reset to the selected duration and show "ready". Finishing does not change the counter.
 - **Phone only:**
   - When the alarm fires, the phone also rings a short two-strike bell (`res/raw/bell.wav`, about 2 s, generated). It plays on the alarm stream at 40% volume, so it also rings with the phone on silent. The receiver keeps its broadcast open until the bell has finished playing (at most 4 s).

@@ -13,6 +13,12 @@ import kotlinx.coroutines.flow.map
 
 private val Context.timerDataStore: DataStore<Preferences> by preferencesDataStore(name = "timer_state")
 
+/**
+ * The set number to show. The stored counter is the number of rests started, but a workout
+ * begins at set 1: it shows 1 before and during the first rest, 2 from the second rest on.
+ */
+fun shownSets(counter: Int): Int = counter.coerceAtLeast(1)
+
 data class TimerState(
     val selectedDurationSec: Int = TimerStore.DEFAULT_DURATION_SEC,
     val counter: Int = 0,
@@ -89,10 +95,12 @@ class TimerStore(private val context: Context) {
         }
     }
 
-    suspend fun clearRunning() {
+    /** Stops the current rest. With [resetCounter] the sets start over in the same edit. */
+    suspend fun clearRunning(resetCounter: Boolean = false) {
         context.timerDataStore.edit { prefs ->
             prefs.remove(END_TIME_MILLIS)
             prefs.remove(REMAINING_SEC_AT_PAUSE)
+            if (resetCounter) prefs[COUNTER] = 0
         }
     }
 
