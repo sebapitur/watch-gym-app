@@ -14,10 +14,10 @@ import kotlinx.coroutines.flow.map
 private val Context.timerDataStore: DataStore<Preferences> by preferencesDataStore(name = "timer_state")
 
 /**
- * The set number to show. The stored counter is the number of rests started, but a workout
- * begins at set 1: it shows 1 before and during the first rest, 2 from the second rest on.
+ * The set number to show: the set you are on. The stored counter is the number of finished
+ * rests, so it shows 1 until the first rest ends, then 2, and so on.
  */
-fun shownSets(counter: Int): Int = counter.coerceAtLeast(1)
+fun shownSets(counter: Int): Int = counter + 1
 
 data class TimerState(
     val selectedDurationSec: Int = TimerStore.DEFAULT_DURATION_SEC,
@@ -72,20 +72,11 @@ class TimerStore(private val context: Context) {
         }
     }
 
-    /**
-     * Starts (or resumes) the countdown. With [countSet], a fresh rest also counts
-     * the set in the same edit, so the counter and the running state never diverge.
-     * Returns the counter after the edit.
-     */
-    suspend fun start(endTimeMillis: Long, countSet: Boolean = false): Int {
-        var counter = 0
+    suspend fun start(endTimeMillis: Long) {
         context.timerDataStore.edit { prefs ->
             prefs[END_TIME_MILLIS] = endTimeMillis
             prefs.remove(REMAINING_SEC_AT_PAUSE)
-            counter = (prefs[COUNTER] ?: 0) + if (countSet) 1 else 0
-            prefs[COUNTER] = counter
         }
-        return counter
     }
 
     suspend fun pause(remainingSec: Int) {
@@ -95,18 +86,17 @@ class TimerStore(private val context: Context) {
         }
     }
 
-    /** Stops the current rest. With [resetCounter] the sets start over in the same edit. */
-    suspend fun clearRunning(resetCounter: Boolean = false) {
+    /** The Reset button: stops the current rest, without counting it, and goes back to set 1. */
+    suspend fun reset() {
         context.timerDataStore.edit { prefs ->
             prefs.remove(END_TIME_MILLIS)
             prefs.remove(REMAINING_SEC_AT_PAUSE)
-            if (resetCounter) prefs[COUNTER] = 0
+            prefs[COUNTER] = 0
         }
     }
 
     /**
-     * Marks the active timer as finished once. The set was already counted when
-     * the rest started, so this only clears the running state.
+     * Marks the active timer as finished once.
      * Returns true only for the first caller that observes an active endTime.
      */
     suspend fun finishIfActive(expectedEndTimeMillis: Long? = null): Boolean {
@@ -115,7 +105,9 @@ class TimerStore(private val context: Context) {
             val activeEnd = prefs[END_TIME_MILLIS]
             val canFinish = activeEnd != null && (expectedEndTimeMillis == null || activeEnd == expectedEndTimeMillis)
             if (canFinish) {
+                val current = prefs[COUNTER] ?: 0
                 val selected = prefs[SELECTED_DURATION_SEC] ?: DEFAULT_DURATION_SEC
+                prefs[COUNTER] = current + 1
                 prefs[SELECTED_DURATION_SEC] = selected
                 prefs.remove(END_TIME_MILLIS)
                 prefs.remove(REMAINING_SEC_AT_PAUSE)

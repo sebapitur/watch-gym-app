@@ -68,13 +68,13 @@ class TimerE2ETest {
 
     @Test
     fun start_pause_resume_and_reset() {
+        runBlocking { TimerStore(context).setCounter(3) }
         launch(testDurationSec = 20).use {
             waitForText("timeText", "0:20")
 
             // Real UI click only (start)
             node("toggleButton").performClick()
             waitForText("statusText", "resting")
-            waitForText("counterText", "Sets: 1")
             node("preset_60s").assertIsNotEnabled()
             waitUntil(timeoutMs = 10_000) { secondsOf(readText("timeText")) in 0..19 }
 
@@ -89,18 +89,15 @@ class TimerE2ETest {
             node("toggleButton").performClick()
             waitForText("statusText", "resting")
             waitUntil(timeoutMs = 10_000) { readText("timeText") != pausedAt }
-            // Resuming a paused rest does not count another set.
-            waitForText("counterText", "Sets: 1")
 
             // Pause then reset via real UI clicks
             node("toggleButton").performClick()
             waitForText("statusText", "ready")
+            waitForText("counterText", "Sets: 4")
             node("resetTimerButton").performClick()
             waitForText("timeText", "0:20")
             waitForText("statusText", "ready")
             waitForText("counterText", "Sets: 1")
-            // Reset also starts the sets over: the next rest is set 1 again.
-            waitUntil(timeoutMs = 5_000) { runBlocking { TimerStore(context).current().counter } == 0 }
         }
     }
 
@@ -145,19 +142,17 @@ class TimerE2ETest {
     }
 
     @Test
-    fun start_incrementsOnce_and_finishResetsToReady() {
+    fun finish_incrementsOnce_and_resetsToReady() {
         launch(testDurationSec = 5).use {
             waitForText("timeText", "0:05")
             node("toggleButton").performClick()
             waitForText("statusText", "resting")
-            // The set is counted when the rest starts, not when it ends.
-            waitForText("counterText", "Sets: 1")
 
             waitUntil(timeoutMs = 15_000) { readText("statusText") == "ready" && readText("timeText") == "0:05" }
-            waitForText("counterText", "Sets: 1")
+            waitForText("counterText", "Sets: 2")
 
             Thread.sleep(1_500)
-            waitForText("counterText", "Sets: 1")
+            waitForText("counterText", "Sets: 2")
             val persisted = runBlocking { TimerStore(context).current() }
             assertEquals(1, persisted.counter)
             assertNull(persisted.endTimeMillis)
@@ -196,7 +191,7 @@ class TimerE2ETest {
     }
 
     @Test
-    fun finishWhileAway_reopenDoesNotCount() {
+    fun finishWhileAway_reopenIsIdempotent() {
         val endTime = System.currentTimeMillis() + 3_000L
         runBlocking {
             val store = TimerStore(context)
@@ -210,12 +205,12 @@ class TimerE2ETest {
         launch(testDurationSec = 5).use {
             waitForText("statusText", "ready")
             waitForText("timeText", "0:05")
-            waitForText("counterText", "Sets: 2")
+            waitForText("counterText", "Sets: 4")
 
             Thread.sleep(1_500)
-            waitForText("counterText", "Sets: 2")
+            waitForText("counterText", "Sets: 4")
             val persisted = runBlocking { TimerStore(context).current() }
-            assertEquals(2, persisted.counter)
+            assertEquals(3, persisted.counter)
             assertNull(persisted.endTimeMillis)
         }
     }
@@ -225,7 +220,7 @@ class TimerE2ETest {
         runBlocking { TimerStore(context).setCounter(4) }
 
         launch().use {
-            waitForText("counterText", "Sets: 4")
+            waitForText("counterText", "Sets: 5")
 
             // Real UI click on the reset (↺) control
             node("counterReset").performClick()
@@ -251,9 +246,9 @@ class TimerE2ETest {
 
         runBlocking { TimerStore(context).setCounter(2) }
         launch().use {
-            waitForText("counterText", "Sets: 2")
+            waitForText("counterText", "Sets: 3")
             node("counterMinus").performClick()
-            waitForText("counterText", "Sets: 1")
+            waitForText("counterText", "Sets: 2")
             node("counterReset").performClick()
             waitForText("counterText", "Sets: 1")
         }
@@ -317,7 +312,6 @@ class TimerE2ETest {
 
 private suspend fun Context.clearTimerStore() {
     val store = TimerStore(this)
-    store.clearRunning()
-    store.setCounter(0)
+    store.reset()
     store.setSelectedDuration(TimerStore.DEFAULT_DURATION_SEC)
 }

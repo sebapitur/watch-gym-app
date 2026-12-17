@@ -67,7 +67,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Test/debug hook used by instrumentation and adb launches to shorten e2e scenarios.
      * Only applies when no timer is running (an expired endTime is left to the
-     * idempotent finish path so reopening after a finish still clears it once).
+     * idempotent finish path so reopening after a finish still counts once).
      */
     fun setDurationForTest(seconds: Int) {
         val value = seconds.coerceAtLeast(1)
@@ -97,18 +97,16 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                 // Derive the countdown from persisted state, never from a possibly
                 // stale UI value. A changed preset clears remainingSecAtPause, so a
                 // resume after selecting a different preset starts a fresh countdown.
-                val pausedRemaining = state.remainingSecAtPause?.takeIf { it > 0 }
-                val remaining = (pausedRemaining ?: state.selectedDurationSec).coerceAtLeast(1)
-                // A new rest counts the set as it starts; resuming a paused rest does not.
-                val isFreshRest = pausedRemaining == null
+                val remaining = (state.remainingSecAtPause
+                    ?.takeIf { it > 0 }
+                    ?: state.selectedDurationSec).coerceAtLeast(1)
                 val endTime = System.currentTimeMillis() + remaining * 1000L
                 RestAlarmReceiver.schedule(appContext, endTime)
-                val counter = store.start(endTime, countSet = isFreshRest)
+                store.start(endTime)
                 _uiState.update {
                     it.copy(
                         selectedDurationSec = state.selectedDurationSec,
                         remainingSec = remaining,
-                        counter = counter,
                         isRunning = true,
                     )
                 }
@@ -133,7 +131,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         tickerJob?.cancel()
         RestAlarmReceiver.cancel(appContext)
         viewModelScope.launch {
-            store.clearRunning(resetCounter = true)
+            store.reset()
             val state = store.current()
             _uiState.update {
                 it.copy(
@@ -209,7 +207,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 viewModelScope.launch {
                     store.finishIfActive(endTime)
-                    // Read after finishIfActive so the UI reflects either this
+                    // Read after finishIfActive so the counter reflects either this
                     // call or the receiver's earlier (idempotent) one.
                     val fresh = store.current()
                     _uiState.update {
@@ -257,8 +255,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                 val remaining = remainingFromEnd(endTimeMillis, now)
                 _uiState.update { it.copy(remainingSec = remaining, isRunning = remaining > 0) }
                 if (remaining <= 0) {
-                    // Alarm/receiver is source of truth for finish+haptics (the set
-                    // was counted at start).
+                    // Alarm/receiver is source of truth for finish+count+haptics.
                     // On reopen/active path we finalize idempotently if needed.
                     store.finishIfActive(endTimeMillis)
                     val fresh = store.current()

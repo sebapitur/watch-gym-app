@@ -82,46 +82,8 @@ class TimerViewModelTest {
         val end = persisted().endTimeMillis!!
         assertTrue(end >= before + TimerStore.DEFAULT_DURATION_SEC * 1000L)
         assertEquals(end, alarms.peekNextScheduledAlarm()?.triggerAtMs)
-    }
-
-    @Test
-    fun sets_startAtOneWithTheFirstRest_andGoUpWithEachNewRest() {
-        val vm = newViewModel()
-        eventually { vm.uiState.value == TimerUiState() }
-
-        // The first ▶ shows set 1 right away, while the rest is still running.
-        vm.startOrResume()
-        eventually { vm.uiState.value.isRunning && vm.uiState.value.counter == 1 }
-        assertEquals(1, persisted().counter)
-
-        // Pausing and resuming is still the same set.
-        vm.pause()
-        eventually { persisted().remainingSecAtPause != null }
-        vm.startOrResume()
-        eventually { persisted().endTimeMillis != null && vm.uiState.value.isRunning }
-        assertEquals(1, persisted().counter)
-
-        // The next rest is the next set, also counted as it starts.
-        vm.pause()
-        eventually { persisted().remainingSecAtPause != null }
-        vm.selectDuration(60)
-        eventually { persisted().remainingSecAtPause == null }
-        assertEquals(1, persisted().counter)
-        vm.startOrResume()
-        eventually { vm.uiState.value.isRunning && vm.uiState.value.counter == 2 }
-        assertEquals(2, persisted().counter)
-    }
-
-    @Test
-    fun sets_startAtOneAgain_afterACounterReset() = runBlocking {
-        store.setCounter(5)
-        val vm = newViewModel()
-        eventually { vm.uiState.value.counter == 5 }
-        vm.resetCounter()
-        eventually { persisted().counter == 0 }
-
-        vm.startOrResume()
-        eventually { vm.uiState.value.isRunning && vm.uiState.value.counter == 1 }
+        // The set is counted when the rest finishes, not when it starts.
+        assertEquals(0, vm.uiState.value.counter)
     }
 
     @Test
@@ -131,7 +93,6 @@ class TimerViewModelTest {
         vm.startOrResume()
         eventually { vm.uiState.value.isRunning }
         assertEquals(1, alarms.scheduledAlarms.size)
-        eventually { vm.uiState.value.counter == 1 && persisted().counter == 1 }
     }
 
     @Test
@@ -204,9 +165,9 @@ class TimerViewModelTest {
     }
 
     @Test
-    fun finishWhileAway_reopenDoesNotCountAgain() = runBlocking {
+    fun finishWhileAway_reopenCountsOnce() = runBlocking {
         store.selectDuration(60)
-        store.start(endTimeMillis = System.currentTimeMillis() - 1_000L, countSet = true)
+        store.start(endTimeMillis = System.currentTimeMillis() - 1_000L)
 
         val vm = newViewModel()
         eventually { persisted().endTimeMillis == null && vm.uiState.value.counter == 1 }
@@ -217,9 +178,9 @@ class TimerViewModelTest {
     }
 
     @Test
-    fun finishWhileAway_alreadyHandledByAlarm_isNotCountedAgain() = runBlocking {
+    fun finishWhileAway_alreadyCountedByAlarm_isNotCountedAgain() = runBlocking {
         val end = System.currentTimeMillis() - 1_000L
-        store.start(endTimeMillis = end, countSet = true)
+        store.start(endTimeMillis = end)
         assertTrue(store.finishIfActive(end)) // the alarm receiver got there first
 
         val vm = newViewModel()
