@@ -5,31 +5,40 @@ A gym rest timer for Wear OS and Android phones. The main target is a Xiaomi Wat
 The same APK installs on both. The manifest marks `android.hardware.type.watch` and the `com.google.android.wearable` library as not required. `MainActivity` checks `FEATURE_WATCH` and shows `TimerScreen` (round watch layout) or `PhoneTimerScreen` (portrait phone layout with Material 3 controls). Both screens share the ViewModel, store, alarm receiver and test tags, so the behavior below applies to both. The theme is `AppTheme`: `Theme.DeviceDefault.NoActionBar` on phones, with a `values-watch` override that keeps `Theme.DeviceDefault` on the watch.
 
 ## Behavior
-- One dark screen. At the top is the set counter (`-1`, `Sets: N`, `↺` reset). In the middle is the countdown: a rounded rectangle that fills the width from the left edge to the presets **60s / 90s / 120s**, which are stacked vertically on its right (default 120s). Its outline shows the remaining time, starting at top centre and running clockwise. At the bottom are ▶/|| and Reset.
-- **On finish:** vibrate (a double pulse: 300 ms on, 200 ms off, 300 ms on), `Sets += 1`, reset to the selected duration and show "ready". The counter goes up only when the timer finishes, never on start.
+- One dark screen. At the top is the set number (`Set: N`) with its `↺` reset. In the middle is the countdown: a rounded rectangle that fills the width from the left edge to the presets **60s / 90s / 120s**, which are stacked vertically on its right (default 120s). Its outline shows the remaining time, starting at top centre and running clockwise. At the bottom are ▶/|| and Reset.
+- **Sets start at 1.** `Set: N` is the set you are on: 1 before and during the first rest, 2 once that rest ends, and so on. The stored counter is the number of finished rests; `shownSets` adds 1 for display.
+- **Reset** stops the rest without counting it, goes back to the selected duration and to set 1, and ends the workout: the app is idle, so the watch may go back to the watch face. **↺** only goes back to set 1 and leaves a running rest alone.
+- **On finish:** vibrate (a double pulse: 300 ms on, 200 ms off, 300 ms on), the set number goes up by 1, reset to the selected duration and show "ready". The counter goes up only when the timer finishes, never on start.
+- **Watch only: the app stays open during a workout.** When the screen times out, Wear OS keeps Rest Timer on a dimmed screen instead of going back to the watch face.
+  - A session starts with the first ▶ and also covers the time between rests. It ends with Reset, with ↺ while no rest is running or paused, or by itself 15 minutes after the last timer activity (start, pause or finish). Outside a session the watch goes back to the watch face as usual.
+  - The dimmed screen (`AmbientTimerScreen`) shows the time, `Set: N` and, while resting, the time the rest ends. It has no countdown because Wear OS may redraw it only once a minute. Raising the wrist or tapping brings back the live countdown.
+  - Two parts do this. `AmbientLifecycleObserver` keeps the activity on the dimmed screen. An Ongoing Activity, attached to the timer notification, stops Wear OS 5+ from going back to the watch face after a while. Without the notification permission (asked for on launch, API 33+) the second part doesn't work.
+  - The 15 minutes use the notification's own timeout (`setTimeoutAfter`), so nothing has to run in the background.
 - **Phone only:**
   - When the alarm fires, the phone also rings a short two-strike bell (`res/raw/bell.wav`, about 2 s, generated). It plays on the alarm stream at 40% volume, so it also rings with the phone on silent. The receiver keeps its broadcast open until the bell has finished playing (at most 4 s).
-  - An ongoing notification (channel `rest_timer_status_v2`, default importance, no sound or vibration of its own) shows the timer, also on the lock screen, only while it is running or paused. It uses a custom layout (`res/layout/notification_timer*.xml`) with a large countdown: a `Chronometer` counting down to the end time while running, or the fixed time while paused, next to "Resting"/"Paused" and `Sets: N`. It is removed on finish, Reset and preset changes. The ViewModel's store collector re-posts it on every change, and the alarm receiver re-posts it after a finish, so it stays right when the app is closed. The app asks for `POST_NOTIFICATIONS` on launch (API 33+).
+  - An ongoing notification (channel `rest_timer_status_v2`, default importance, no sound or vibration of its own) shows the timer, also on the lock screen, only while it is running or paused. It uses a custom layout (`res/layout/notification_timer*.xml`) with a large countdown: a `Chronometer` counting down to the end time while running, or the fixed time while paused, next to "Resting"/"Paused" and `Set: N`. It is removed on finish, Reset and preset changes. The ViewModel's store collector re-posts it on every change, and the alarm receiver re-posts it after a finish, so it stays right when the app is closed. The app asks for `POST_NOTIFICATIONS` on launch (API 33+, on the watch too).
 - Picking a preset while paused resets to "ready" with the new duration. Presets are disabled while the timer runs.
 - **Reliability:** the finish comes from a one-shot exact alarm (`AlarmManager`), so it still fires when the screen sleeps or the app is swiped away. The receiver uses `goAsync()` with an IO coroutine. Running it on the main thread caused an ANR earlier.
 - Finishing is idempotent (`TimerStore.finishIfActive`). The alarm receiver, the on-screen ticker and the app reopening can all see the finish, but it is counted once.
 - **Vibration belongs to the alarm receiver alone.** It vibrates every time the alarm fires on time (at most 60 s late), whether or not it was the path that counted the set. Pause, reset and preset changes cancel the alarm, so a fired alarm always means the current run ended. The vibration uses `USAGE_ALARM`. Don't move it back to "whoever wins `finishIfActive`": the on-screen ticker usually wins by a few ms, and its own store write makes the collector cancel the ticker before it can vibrate. That bug made the watch go silent.
-- **Energy:** no network, sensors, wake locks or background service. The 1s ticker runs only while the screen is visible.
-- **Persistence:** DataStore stores the selected duration, the counter, `endTimeMillis` and the remaining seconds at pause.
+- **Energy:** no network, sensors, wake locks or background service (the `WAKE_LOCK` permission is only there because `AmbientLifecycleObserver` requires it). The 1s ticker runs only while the app is open, and it doesn't wake a dozing watch.
+- **Persistence:** DataStore stores the selected duration, the counter, `endTimeMillis`, the remaining seconds at pause and the time of the last timer activity (for the session).
 
 ## Code
 | File | Role |
 |---|---|
 | `app/src/main/java/.../presentation/TimerScreen.kt` | Compose UI (round screen, 454px / ~227dp) |
+| `.../presentation/AmbientTimerScreen.kt` | The watch's dimmed screen during a workout |
 | `.../presentation/PhoneTimerScreen.kt` | Compose UI for phones (Material 3, same test tags and texts) |
 | `.../presentation/CountdownOutline.kt` | Rounded-rect countdown outline and `formatTime`, shared by both screens |
 | `.../presentation/TimerViewModel.kt` | UI state, start/pause/reset, ticker, restore on reopen |
 | `.../data/TimerStore.kt` | DataStore persistence and atomic transitions |
 | `.../alarm/RestAlarmReceiver.kt` | Exact alarm scheduling, finish, vibration, and the bell (phone) |
-| `.../notification/TimerNotification.kt` | The ongoing lock-screen notification (phone) |
+| `.../notification/TimerNotification.kt` | The ongoing notification: lock-screen timer (phone), Ongoing Activity (watch) |
 | `.../MainActivity.kt` | Entry point. Picks the watch or phone screen. Test hook: intent extra `test_duration_sec` |
-| `app/src/androidTest/.../TimerE2ETest.kt` | 9 Compose E2E tests using real clicks on test tags |
+| `app/src/androidTest/.../TimerE2ETest.kt` | 8 Compose E2E tests using real clicks on test tags |
 | `app/src/test/.../TimerStoreTest.kt`, `TimerViewModelTest.kt` | JVM unit tests (Robolectric) for the store and the E2E scenarios at ViewModel level |
+| `app/src/test/.../WorkoutSessionTest.kt` | JVM unit tests for the workout session and its notification, as a watch and as a phone |
 
 ## Tests
 - **CI** (`.github/workflows/ci.yml`) builds the APK and runs the unit tests: `./gradlew :app:testDebugUnitTest`. It no longer runs the E2E tests, because the emulators on CI runners failed too often for reasons unrelated to the change (UI never attaching, emulator not booting).
@@ -51,12 +60,14 @@ adb shell am start -n com.sebastianpitur.wearresttimer/.MainActivity [--ei test_
 ```
 
 ## Status
-- Phone emulator (`phone_35`): all 9 E2E tests pass. The finish double pulse plays with the app in the background (`usage: ALARM` in `dumpsys vibrator_manager`).
+- Phone emulator (`phone_35`): all E2E tests pass. The finish double pulse plays with the app in the background (`usage: ALARM` in `dumpsys vibrator_manager`).
 - Real watch: 3 of the 9 E2E tests (the ones that wait for the countdown to tick) time out. The watch probably sleeps or goes into display offload during the test. They were never run on the watch before, so it's not yet known whether this is a regression.
-- Emulator: all 9 E2E tests pass. With the app in the background, the timer still finishes and there is no ANR. Manual checks of ↺, pause→preset→resume and the vertical preset layout pass.
+- Emulator: all E2E tests pass. With the app in the background, the timer still finishes and there is no ANR. Manual checks of ↺, pause→preset→resume and the vertical preset layout pass.
 - Xiaomi Watch 5 (Android 16 / Wear OS 6): the exact alarm fires on time, and the finish vibrates with the screen on and with it off (checked in `dumpsys vibrator_manager`).
-- **Not yet tested on the real watch:** finishing after swipe-away, reopening while running or after a finish, and how easy ↺ and the presets are to hit.
+- Staying open during a workout: checked on the `wearos_5` emulator (API 34) while resting, paused and between rests. The finish vibrates while dimmed, and the watch face comes back once the session has ended. To check it, run `adb shell input keyevent KEYCODE_SLEEP` and see which activity is resumed after 60 s (`wear_activity_auto_resume_timeout_ms`).
+- Staying open on the Xiaomi Watch 5 (always-on display off, so the screen goes black instead of dimmed): the app is still there after 2 minutes with the screen off between rests, and while paused. The finish vibrates with the screen off, and after ↺ the watch face comes back. The watch drops wireless adb when it dozes, so run checks from a script on the watch (`nohup`) and read `logcat -b events` afterwards.
+- **Not yet tested on the real watch:** the dimmed screen (needs always-on display), the 15-minute session timeout, finishing after swipe-away, reopening while running or after a finish, and how easy ↺ and the presets are to hit.
 
 ## Next steps
 1. Run the remaining device checks above.
-2. Polish the UX: button sizes, haptic strength if the double pulse still feels weak, maybe an ambient mode.
+2. Polish the UX: button sizes, haptic strength if the double pulse still feels weak.

@@ -140,7 +140,7 @@ class TimerViewModelTest {
     }
 
     @Test
-    fun reset_returnsToSelectedDurationAndKeepsCounter() = runBlocking {
+    fun reset_returnsToSelectedDurationAndToSetOne() = runBlocking {
         store.selectDuration(90)
         store.setCounter(3)
         val vm = newViewModel()
@@ -149,7 +149,8 @@ class TimerViewModelTest {
 
         vm.resetTimer()
         eventually { !vm.uiState.value.isRunning && persisted().endTimeMillis == null }
-        assertEquals(TimerUiState(selectedDurationSec = 90, remainingSec = 90, counter = 3), vm.uiState.value)
+        assertEquals(TimerUiState(selectedDurationSec = 90, remainingSec = 90, counter = 0), vm.uiState.value)
+        assertEquals(0, persisted().counter)
         assertNull(alarms.peekNextScheduledAlarm())
     }
 
@@ -189,26 +190,35 @@ class TimerViewModelTest {
     }
 
     @Test
-    fun counterControls_work() {
-        val vm = newViewModel()
-        vm.decrementCounter()
-        eventually { persisted().counter == 0 && vm.uiState.value.counter == 0 }
-
-        vm.incrementCounter()
-        vm.incrementCounter()
-        eventually { persisted().counter == 2 && vm.uiState.value.counter == 2 }
-
-        vm.decrementCounter()
-        eventually { persisted().counter == 1 && vm.uiState.value.counter == 1 }
-    }
-
-    @Test
     fun counterReset_resetsNonZeroCounterToZero() = runBlocking {
         store.setCounter(5)
         val vm = newViewModel()
         eventually { vm.uiState.value.counter == 5 }
         vm.resetCounter()
         eventually { vm.uiState.value.counter == 0 && persisted().counter == 0 }
+    }
+
+    @Test
+    fun counterReset_whenIdle_endsTheWorkoutSession() = runBlocking {
+        val end = System.currentTimeMillis() - 1_000L
+        store.start(endTimeMillis = end)
+        store.finishIfActive(end)
+        assertNotNull(persisted().lastActivityMillis)
+
+        val vm = newViewModel()
+        vm.resetCounter()
+        eventually { persisted().lastActivityMillis == null }
+    }
+
+    @Test
+    fun endTime_isKnownOnlyWhileRunning() {
+        val vm = newViewModel()
+        vm.startOrResume()
+        eventually { vm.uiState.value.isRunning && vm.uiState.value.endTimeMillis != null }
+        assertEquals(persisted().endTimeMillis, vm.uiState.value.endTimeMillis)
+
+        vm.pause()
+        assertNull(vm.uiState.value.endTimeMillis)
     }
 
     @Test

@@ -26,10 +26,17 @@ import androidx.wear.compose.material.ButtonDefaults
 import androidx.wear.compose.material.CompactButton
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
+import com.sebastianpitur.wearresttimer.data.shownSets
 
+/** @param ambientNowMillis the time to show on the dimmed screen, or null when fully on. */
 @Composable
-fun TimerScreen(viewModel: TimerViewModel) {
+fun TimerScreen(viewModel: TimerViewModel, ambientNowMillis: Long? = null) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    if (ambientNowMillis != null) {
+        AmbientTimerScreen(state = state, nowMillis = ambientNowMillis)
+        return
+    }
 
     val total = state.selectedDurationSec.coerceAtLeast(1)
     val remaining = state.remainingSec.coerceIn(0, total)
@@ -48,8 +55,7 @@ fun TimerScreen(viewModel: TimerViewModel) {
             verticalArrangement = Arrangement.Center,
         ) {
             CounterRow(
-                counter = state.counter,
-                onMinus = viewModel::decrementCounter,
+                counter = shownSets(state.counter),
                 onReset = viewModel::resetCounter,
             )
 
@@ -130,24 +136,14 @@ fun TimerScreen(viewModel: TimerViewModel) {
 @Composable
 private fun CounterRow(
     counter: Int,
-    onMinus: () -> Unit,
     onReset: () -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
-        CompactButton(
-            onClick = onMinus,
-            colors = ButtonDefaults.secondaryButtonColors(),
-            backgroundPadding = 3.dp,
-            modifier = Modifier.testTag("counterMinus"),
-        ) {
-            Text("-1", fontSize = 9.sp)
-        }
-
         Text(
-            text = "Sets: $counter",
+            text = "Set: $counter",
             fontSize = 12.sp,
             color = Color(0xFFB7F7C0),
             modifier = Modifier.testTag("counterText"),

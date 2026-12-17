@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sebastianpitur.wearresttimer.data.shownSets
 
 // Same accent as the Wear Compose default primary, so both layouts look alike.
 private val Accent = Color(0xFFAECBFA)
@@ -68,8 +69,7 @@ fun PhoneTimerScreen(viewModel: TimerViewModel) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 CounterRow(
-                    counter = state.counter,
-                    onMinus = viewModel::decrementCounter,
+                    counter = shownSets(state.counter),
                     onReset = viewModel::resetCounter,
                 )
 
@@ -138,19 +138,15 @@ fun PhoneTimerScreen(viewModel: TimerViewModel) {
 @Composable
 private fun CounterRow(
     counter: Int,
-    onMinus: () -> Unit,
     onReset: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
     ) {
-        OutlinedButton(onClick = onMinus, modifier = Modifier.testTag("counterMinus")) {
-            Text("-1", fontSize = 18.sp)
-        }
         Text(
-            text = "Sets: $counter",
+            text = "Set: $counter",
             fontSize = 26.sp,
             color = Color(0xFFB7F7C0),
             modifier = Modifier.testTag("counterText"),

@@ -14,15 +14,22 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.wear.ongoing.OngoingActivity
+import androidx.wear.ongoing.Status
 import com.sebastianpitur.wearresttimer.MainActivity
 import com.sebastianpitur.wearresttimer.R
 import com.sebastianpitur.wearresttimer.data.TimerState
+import com.sebastianpitur.wearresttimer.data.shownSets
 import java.util.Locale
 
 /**
- * Phone only: a silent, ongoing notification that mirrors the timer, also on the
- * lock screen. It exists only while the timer is running or paused. While running it uses the system chronometer to count down to the
- * stored end time, so nothing in the app has to tick to keep it current.
+ * A silent, ongoing notification that mirrors the timer. While running, the system
+ * counts down to the stored end time, so nothing in the app has to tick to keep it current.
+ * - Phone: shown, also on the lock screen, only while the timer is running or paused.
+ * - Watch: shown for the whole workout session (see [TimerState.sessionEndMillis]), with an
+ *   Ongoing Activity attached. That stops Wear OS from going back to the watch face after
+ *   the screen times out, and puts a shortcut to the app on the watch face.
+ *
  * It is re-posted on every store change (ViewModel collector) and after a finish
  * in the alarm receiver, so it is right even when the app process is gone.
  */
@@ -38,7 +45,6 @@ object TimerNotification {
         !context.packageManager.hasSystemFeature(PackageManager.FEATURE_WATCH)
 
     fun update(context: Context, state: TimerState) {
-        if (!isPhone(context)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -49,8 +55,10 @@ object TimerNotification {
         val now = System.currentTimeMillis()
         val running = endTime != null && endTime > now
         val paused = state.remainingSecAtPause != null
-        if (!running && !paused) {
-            // Idle (or a finish the receiver is about to count): no notification.
+        val isPhone = isPhone(context)
+        val show = if (isPhone) running || paused else state.isSessionActive(now)
+        if (!show) {
+            // Phone: idle (or a finish the receiver is about to handle). Watch: no workout.
             NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
             return
         }
@@ -71,15 +79,22 @@ object TimerNotification {
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-            .setContentText("Sets: ${state.counter}")
+            .setContentText("Set: ${shownSets(state.counter)}")
 
-        val status = if (running) "Resting" else "Paused"
+        val status = when {
+            running -> "Resting"
+            paused -> "Paused"
+            else -> "Ready"
+        }
         val pausedText = formatTime(state.remainingSecAtPause ?: 0)
-        // The chronometer runs on the elapsed-realtime clock: map the wall-clock end.
+        // Plain title/text: all the watch shows, and the phone's fallback (e.g.
+        // accessibility, bridged devices).
+        builder.setContentTitle(if (paused) "$status · $pausedText" else status)
+        // The countdowns run on the elapsed-realtime clock: map the wall-clock end.
         val chronoBase = SystemClock.elapsedRealtime() + ((endTime ?: now) - now)
         fun timerViews(layout: Int) = RemoteViews(context.packageName, layout).apply {
             setTextViewText(R.id.status, status)
-            setTextViewText(R.id.sets, "Sets: ${state.counter}")
+            setTextViewText(R.id.sets, "Set: ${shownSets(state.counter)}")
             if (running) {
                 setViewVisibility(R.id.countdown, View.VISIBLE)
                 setViewVisibility(R.id.paused_time, View.GONE)
@@ -92,13 +107,29 @@ object TimerNotification {
             }
         }
 
-        builder
-            // Plain title/text stay as the fallback (e.g. accessibility, bridged devices).
-            .setContentTitle(if (running) status else "$status · $pausedText")
-            .setShowWhen(false)
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(timerViews(R.layout.notification_timer))
-            .setCustomBigContentView(timerViews(R.layout.notification_timer_big))
+        builder.setShowWhen(false)
+        if (isPhone) {
+            builder
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(timerViews(R.layout.notification_timer))
+                .setCustomBigContentView(timerViews(R.layout.notification_timer_big))
+        } else {
+            // Ends a forgotten session: the system removes the notification, and with it
+            // the Ongoing Activity. Every timer activity re-posts it with a new timeout.
+            state.sessionEndMillis()?.let { builder.setTimeoutAfter(it - now) }
+            val part = when {
+                running -> Status.TimerPart(chronoBase)
+                paused -> Status.TextPart("$status $pausedText")
+                else -> Status.TextPart("Set: ${shownSets(state.counter)}")
+            }
+            // Adds its data to the builder, so it has to come before build().
+            OngoingActivity.Builder(context, NOTIFICATION_ID, builder)
+                .setStaticIcon(R.drawable.ic_stat_timer)
+                .setTouchIntent(openApp)
+                .setStatus(Status.Builder().addPart("status", part).build())
+                .build()
+                .apply(context)
+        }
 
         try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
