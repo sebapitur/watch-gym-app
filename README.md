@@ -59,6 +59,19 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.sebastianpitur.wearresttimer/.MainActivity [--ei test_duration_sec 5]
 ```
 
+### Connecting to the watch (wireless adb)
+- On the watch, open Settings → Developer options → Wireless debugging. It shows the IP address and the connect port, and the port changes from time to time.
+- To find the port from the Mac instead, run `dns-sd -B _adb-tls-connect._tcp`, then `dns-sd -L <instance> _adb-tls-connect._tcp local`. Pairing is needed only once per Mac, or again if it gets lost, and uses `_adb-tls-pairing._tcp`.
+- The connection often goes `offline` or times out when the watch sleeps. Keep the watch on its charger with the Wireless debugging screen open, and reconnect with the commands below. Installs can fail when the connection drops, so retry them.
+- Pass `-s <ip>:<port>` to every `adb` command when an emulator is connected too.
+- Start the timer by hand: `adb shell input tap` is unreliable because the screen sleeps before the tap lands.
+
+```sh
+adb kill-server; adb start-server; adb connect <ip>:<port>
+adb -s <ip>:<port> install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s <ip>:<port> shell am start -S -n com.sebastianpitur.wearresttimer/.MainActivity --ei test_duration_sec 5
+```
+
 ## Status
 - Phone emulator (`phone_35`): all E2E tests pass. The finish double pulse plays with the app in the background (`usage: ALARM` in `dumpsys vibrator_manager`).
 - Real watch: 3 of the 9 E2E tests (the ones that wait for the countdown to tick) time out. The watch probably sleeps or goes into display offload during the test. They were never run on the watch before, so it's not yet known whether this is a regression.
