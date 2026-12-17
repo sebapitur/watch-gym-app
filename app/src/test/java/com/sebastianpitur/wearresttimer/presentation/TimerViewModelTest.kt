@@ -102,8 +102,10 @@ class TimerViewModelTest {
         assertEquals(1, persisted().counter)
 
         // The next rest is the next set, also counted as it starts.
-        vm.resetTimer()
-        eventually { !vm.uiState.value.isRunning && persisted().endTimeMillis == null }
+        vm.pause()
+        eventually { persisted().remainingSecAtPause != null }
+        vm.selectDuration(60)
+        eventually { persisted().remainingSecAtPause == null }
         assertEquals(1, persisted().counter)
         vm.startOrResume()
         eventually { vm.uiState.value.isRunning && vm.uiState.value.counter == 2 }
@@ -177,7 +179,7 @@ class TimerViewModelTest {
     }
 
     @Test
-    fun reset_returnsToSelectedDurationAndKeepsTheCountedSet() = runBlocking {
+    fun reset_returnsToSelectedDurationAndToSetOne() = runBlocking {
         store.selectDuration(90)
         store.setCounter(3)
         val vm = newViewModel()
@@ -186,7 +188,8 @@ class TimerViewModelTest {
 
         vm.resetTimer()
         eventually { !vm.uiState.value.isRunning && persisted().endTimeMillis == null }
-        assertEquals(TimerUiState(selectedDurationSec = 90, remainingSec = 90, counter = 4), vm.uiState.value)
+        assertEquals(TimerUiState(selectedDurationSec = 90, remainingSec = 90, counter = 0), vm.uiState.value)
+        assertEquals(0, persisted().counter)
         assertNull(alarms.peekNextScheduledAlarm())
     }
 

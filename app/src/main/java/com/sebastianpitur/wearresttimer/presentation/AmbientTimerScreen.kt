@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material.Text
+import com.sebastianpitur.wearresttimer.data.shownSets
 
 /**
  * The watch's dimmed (ambient) screen. Wear OS may redraw it only about once a minute, so
@@ -46,7 +47,7 @@ internal fun AmbientTimerScreen(state: TimerUiState, nowMillis: Long) {
             modifier = Modifier.testTag("ambientClock"),
         )
         Text(
-            text = "Sets: ${state.counter}",
+            text = "Sets: ${shownSets(state.counter)}",
             fontSize = 14.sp,
             color = AmbientGrey,
             modifier = Modifier.testTag("ambientCounter"),

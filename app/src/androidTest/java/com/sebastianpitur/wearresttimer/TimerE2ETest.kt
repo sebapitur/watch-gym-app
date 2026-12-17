@@ -47,7 +47,7 @@ class TimerE2ETest {
         launch().use {
             waitForText("timeText", "2:00")
             waitForText("statusText", "ready")
-            waitForText("counterText", "Sets: 0")
+            waitForText("counterText", "Sets: 1")
         }
     }
 
@@ -99,6 +99,8 @@ class TimerE2ETest {
             waitForText("timeText", "0:20")
             waitForText("statusText", "ready")
             waitForText("counterText", "Sets: 1")
+            // Reset also starts the sets over: the next rest is set 1 again.
+            waitUntil(timeoutMs = 5_000) { runBlocking { TimerStore(context).current().counter } == 0 }
         }
     }
 
@@ -219,7 +221,7 @@ class TimerE2ETest {
     }
 
     @Test
-    fun counterReset_resetsNonZeroCounterToZero() {
+    fun counterReset_goesBackToSetOne() {
         runBlocking { TimerStore(context).setCounter(4) }
 
         launch().use {
@@ -228,7 +230,7 @@ class TimerE2ETest {
             // Real UI click on the reset (↺) control
             node("counterReset").performClick()
 
-            waitForText("counterText", "Sets: 0")
+            waitForText("counterText", "Sets: 1")
             // The UI updates at once; the DataStore write is async, so wait for it.
             waitUntil(timeoutMs = 5_000) { runBlocking { TimerStore(context).current().counter } == 0 }
             val persisted = runBlocking { TimerStore(context).current().counter }
@@ -241,10 +243,10 @@ class TimerE2ETest {
         launch().use {
             // Real UI clicks only
             node("counterMinus").performClick()
-            waitForText("counterText", "Sets: 0")
+            waitForText("counterText", "Sets: 1")
 
             node("counterReset").performClick()
-            waitForText("counterText", "Sets: 0")
+            waitForText("counterText", "Sets: 1")
         }
 
         runBlocking { TimerStore(context).setCounter(2) }
@@ -253,7 +255,7 @@ class TimerE2ETest {
             node("counterMinus").performClick()
             waitForText("counterText", "Sets: 1")
             node("counterReset").performClick()
-            waitForText("counterText", "Sets: 0")
+            waitForText("counterText", "Sets: 1")
         }
     }
 
