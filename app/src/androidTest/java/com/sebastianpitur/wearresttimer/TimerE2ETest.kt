@@ -2,14 +2,19 @@ package com.sebastianpitur.wearresttimer
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -233,6 +239,35 @@ class TimerE2ETest {
         }
     }
 
+    @Test
+    fun phone_bellSettings_areRemembered() {
+        assumeFalse(
+            "The watch has no bell",
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_WATCH),
+        )
+        launch().use { scenario ->
+            waitForText("bellVolumeText", "40%")
+
+            node("bellVolume").performSemanticsAction(SemanticsActions.SetProgress) { it(70f) }
+            waitForText("bellVolumeText", "70%")
+            waitUntil(timeoutMs = 5_000) { runBlocking { TimerStore(context).current().bellVolumePercent } == 70 }
+
+            node("vibrateOnly").performClick()
+            waitForText("bellVolumeText", "off")
+            node("bellVolume").assertIsNotEnabled()
+            waitUntil(timeoutMs = 5_000) { runBlocking { TimerStore(context).current().vibrateOnly } }
+
+            scenario.recreate()
+            waitForText("bellVolumeText", "off")
+            node("vibrateOnly").assertIsSelected()
+
+            // Turning the bell back on keeps the volume picked before.
+            node("vibrateOnly").performClick()
+            waitForText("bellVolumeText", "70%")
+            node("bellVolume").assertIsEnabled()
+        }
+    }
+
     private fun launch(testDurationSec: Int? = null): ActivityScenario<MainActivity> {
         val intent = Intent(context, MainActivity::class.java).apply {
             if (testDurationSec != null) {
@@ -293,4 +328,6 @@ private suspend fun Context.clearTimerStore() {
     val store = TimerStore(this)
     store.reset()
     store.setSelectedDuration(TimerStore.DEFAULT_DURATION_SEC)
+    store.setBellVolume(TimerStore.DEFAULT_BELL_VOLUME_PERCENT)
+    store.setVibrateOnly(false)
 }

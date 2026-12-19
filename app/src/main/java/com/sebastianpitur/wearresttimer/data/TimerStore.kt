@@ -3,6 +3,7 @@ package com.sebastianpitur.wearresttimer.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -26,6 +27,10 @@ data class TimerState(
     val remainingSecAtPause: Int? = null,
     /** Last start, pause or finish of the current workout; null when there is none. */
     val lastActivityMillis: Long? = null,
+    /** Phone only: how loud the finish bell is, as a share of the phone's alarm volume. */
+    val bellVolumePercent: Int = TimerStore.DEFAULT_BELL_VOLUME_PERCENT,
+    /** Phone only: no bell on finish, just the vibration. */
+    val vibrateOnly: Boolean = false,
 ) {
     /**
      * When the current workout session ends if nothing else happens, or null without one.
@@ -48,6 +53,8 @@ class TimerStore(private val context: Context) {
             endTimeMillis = prefs[END_TIME_MILLIS],
             remainingSecAtPause = prefs[REMAINING_SEC_AT_PAUSE],
             lastActivityMillis = prefs[LAST_ACTIVITY_MILLIS],
+            bellVolumePercent = prefs[BELL_VOLUME_PERCENT] ?: DEFAULT_BELL_VOLUME_PERCENT,
+            vibrateOnly = prefs[VIBRATE_ONLY] ?: false,
         )
     }
 
@@ -76,6 +83,18 @@ class TimerStore(private val context: Context) {
     suspend fun setCounter(value: Int) {
         context.timerDataStore.edit { prefs ->
             prefs[COUNTER] = value.coerceAtLeast(0)
+        }
+    }
+
+    suspend fun setBellVolume(percent: Int) {
+        context.timerDataStore.edit { prefs ->
+            prefs[BELL_VOLUME_PERCENT] = percent.coerceIn(MIN_BELL_VOLUME_PERCENT, MAX_BELL_VOLUME_PERCENT)
+        }
+    }
+
+    suspend fun setVibrateOnly(value: Boolean) {
+        context.timerDataStore.edit { prefs ->
+            prefs[VIBRATE_ONLY] = value
         }
     }
 
@@ -114,7 +133,7 @@ class TimerStore(private val context: Context) {
 
     /**
      * The Reset button: stops the current rest, without counting it, goes back to set 1 and
-     * ends the workout session.
+     * ends the workout session. The preset and the bell settings stay.
      */
     suspend fun reset() {
         context.timerDataStore.edit { prefs ->
@@ -156,10 +175,17 @@ class TimerStore(private val context: Context) {
         /** A workout session ends by itself this long after the last timer activity. */
         const val SESSION_IDLE_MS = 15 * 60_000L
 
+        const val DEFAULT_BELL_VOLUME_PERCENT = 40
+        // Never silent: that is what "Vibrate only" is for.
+        const val MIN_BELL_VOLUME_PERCENT = 10
+        const val MAX_BELL_VOLUME_PERCENT = 100
+
         private val SELECTED_DURATION_SEC = intPreferencesKey("selected_duration_sec")
         private val COUNTER = intPreferencesKey("counter")
         private val END_TIME_MILLIS = longPreferencesKey("end_time_millis")
         private val REMAINING_SEC_AT_PAUSE = intPreferencesKey("remaining_sec_at_pause")
         private val LAST_ACTIVITY_MILLIS = longPreferencesKey("last_activity_millis")
+        private val BELL_VOLUME_PERCENT = intPreferencesKey("bell_volume_percent")
+        private val VIBRATE_ONLY = booleanPreferencesKey("vibrate_only")
     }
 }

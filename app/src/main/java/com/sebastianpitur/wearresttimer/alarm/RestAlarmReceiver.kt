@@ -6,16 +6,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.os.Build
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import com.sebastianpitur.wearresttimer.R
+import com.sebastianpitur.wearresttimer.data.TimerState
 import com.sebastianpitur.wearresttimer.data.TimerStore
 import com.sebastianpitur.wearresttimer.notification.TimerNotification
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,12 +40,18 @@ class RestAlarmReceiver : BroadcastReceiver() {
         if (onTime) {
             vibrate(appContext)
         }
-        // Phones also ring a short bell; the watch keeps vibration only.
-        val bell = if (onTime && TimerNotification.isPhone(appContext)) startBell(appContext) else null
 
         receiverScope.launch {
             try {
                 val store = TimerStore(appContext)
+                // Phones also ring a short bell, unless set to vibrate only; the watch
+                // keeps vibration only. If the settings can't be read, ring as by default.
+                val bell = if (onTime && TimerNotification.isPhone(appContext)) {
+                    val settings = runCatching { store.current() }.getOrDefault(TimerState())
+                    if (settings.vibrateOnly) null else Bell.ring(appContext, settings.bellVolumePercent)
+                } else {
+                    null
+                }
                 // Counts the set unless the on-screen ticker already did (idempotent).
                 store.finishIfActive(scheduledEnd)
                 TimerNotification.update(appContext, store.current())
@@ -70,34 +74,8 @@ class RestAlarmReceiver : BroadcastReceiver() {
         private const val MAX_LATE_VIBRATE_MS = 60_000L
 
         private const val BELL_MAX_WAIT_MS = 4_000L
-        private const val BELL_VOLUME = 0.4f
 
         private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-        /**
-         * Plays the ~2 s bell (res/raw/bell.wav) on the alarm stream, so it is heard
-         * with the ringer on silent, like any alarm clock. Completes when done.
-         */
-        private fun startBell(context: Context): CompletableDeferred<Unit>? {
-            val done = CompletableDeferred<Unit>()
-            val attributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            val player = MediaPlayer.create(context, R.raw.bell, attributes, 0) ?: return null
-            player.setVolume(BELL_VOLUME, BELL_VOLUME)
-            player.setOnCompletionListener {
-                it.release()
-                done.complete(Unit)
-            }
-            player.setOnErrorListener { mp, _, _ ->
-                mp.release()
-                done.complete(Unit)
-                true
-            }
-            player.start()
-            return done
-        }
 
         /** Finish haptic. Only the alarm receiver vibrates; in-app finish paths just count the set. */
         private fun vibrate(context: Context) {

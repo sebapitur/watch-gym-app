@@ -2,7 +2,6 @@ package com.sebastianpitur.wearresttimer.presentation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,21 +15,32 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sebastianpitur.wearresttimer.data.TimerStore
 import com.sebastianpitur.wearresttimer.data.shownSets
+import kotlin.math.roundToInt
 
 // Same accent as the Wear Compose default primary, so both layouts look alike.
 private val Accent = Color(0xFFAECBFA)
@@ -44,7 +54,8 @@ private val PhoneColors = darkColorScheme(
 
 /**
  * Phone layout: the watch screen's controls, stacked vertically at phone size.
- * Test tags and texts match [TimerScreen], so the E2E suite runs on both.
+ * Test tags and texts match [TimerScreen], so the E2E suite runs on both. The bell
+ * settings exist only here: the watch has no bell.
  */
 @Composable
 fun PhoneTimerScreen(viewModel: TimerViewModel) {
@@ -55,7 +66,7 @@ fun PhoneTimerScreen(viewModel: TimerViewModel) {
     val progress = remaining.toFloat() / total.toFloat()
 
     MaterialTheme(colorScheme = PhoneColors) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
@@ -63,15 +74,33 @@ fun PhoneTimerScreen(viewModel: TimerViewModel) {
                 .padding(24.dp),
             contentAlignment = Alignment.Center,
         ) {
+            // Landscape: one more row would leave no height for the countdown, so the bell
+            // settings share the set number's row.
+            val bellOnTop = maxHeight < 480.dp && maxWidth >= 480.dp
+            val bellRow: @Composable (Modifier) -> Unit = { modifier ->
+                BellRow(
+                    volumePercent = state.bellVolumePercent,
+                    vibrateOnly = state.vibrateOnly,
+                    onVolume = viewModel::setBellVolume,
+                    onVibrateOnly = viewModel::setVibrateOnly,
+                    modifier = modifier,
+                )
+            }
             Column(
                 modifier = Modifier.widthIn(max = 560.dp).fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                CounterRow(
-                    counter = shownSets(state.counter),
-                    onReset = viewModel::resetCounter,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CounterRow(
+                        counter = shownSets(state.counter),
+                        onReset = viewModel::resetCounter,
+                    )
+                    if (bellOnTop) bellRow(Modifier.weight(1f))
+                }
 
                 BoxWithConstraints(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -110,6 +139,8 @@ fun PhoneTimerScreen(viewModel: TimerViewModel) {
                     onSelect = viewModel::selectDuration,
                 )
 
+                if (!bellOnTop) bellRow(Modifier.fillMaxWidth())
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -141,9 +172,8 @@ private fun CounterRow(
     onReset: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Text(
             text = "Set: $counter",
@@ -189,5 +219,64 @@ private fun PresetsRow(
                 Text(text = "${seconds}s", fontSize = 18.sp)
             }
         }
+    }
+}
+
+/** How the end of a rest sounds: the bell's volume, or no bell at all. */
+@Composable
+private fun BellRow(
+    volumePercent: Int,
+    vibrateOnly: Boolean,
+    onVolume: (Int) -> Unit,
+    onVibrateOnly: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // While dragging, only the slider moves: the volume is stored and played on release.
+    var dragged by remember { mutableStateOf<Float?>(null) }
+    val shown = dragged?.roundToInt() ?: volumePercent
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Fixed minimum width, so the slider doesn't shift between "40%" and "100%".
+        Column(modifier = Modifier.widthIn(min = 44.dp)) {
+            Text(text = "Bell", fontSize = 14.sp, color = Color(0xFFB0B0B0))
+            Text(
+                text = if (vibrateOnly) "off" else "$shown%",
+                fontSize = 16.sp,
+                color = Color.White,
+                modifier = Modifier.testTag("bellVolumeText"),
+            )
+        }
+        Slider(
+            value = shown.toFloat(),
+            onValueChange = { dragged = it },
+            onValueChangeFinished = {
+                // Not `shown`: a tap gets here before the recomposition that updates it.
+                onVolume(dragged?.roundToInt() ?: volumePercent)
+                dragged = null
+            },
+            enabled = !vibrateOnly,
+            valueRange = TimerStore.MIN_BELL_VOLUME_PERCENT.toFloat()..TimerStore.MAX_BELL_VOLUME_PERCENT.toFloat(),
+            steps = 8, // every 10%
+            colors = SliderDefaults.colors(inactiveTrackColor = Color(0xFF2A2A2A)),
+            modifier = Modifier
+                .weight(1f)
+                .semantics { contentDescription = "Bell volume" }
+                .testTag("bellVolume"),
+        )
+        FilterChip(
+            selected = vibrateOnly,
+            onClick = { onVibrateOnly(!vibrateOnly) },
+            label = { Text("Vibrate only") },
+            colors = FilterChipDefaults.filterChipColors(
+                labelColor = Color.White,
+                selectedContainerColor = Accent,
+                selectedLabelColor = Color.Black,
+            ),
+            modifier = Modifier.testTag("vibrateOnly"),
+        )
     }
 }

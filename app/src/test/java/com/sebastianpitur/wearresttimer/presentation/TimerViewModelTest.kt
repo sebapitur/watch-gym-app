@@ -235,6 +235,20 @@ class TimerViewModelTest {
         assertEquals(TimerStore.DEFAULT_DURATION_SEC, persisted().selectedDurationSec)
     }
 
+    @Test
+    fun bellSettings_areRemembered() {
+        val vm = newViewModel()
+        vm.setBellVolume(70)
+        vm.setVibrateOnly(true)
+        eventually { persisted().bellVolumePercent == 70 && persisted().vibrateOnly }
+        // The first write's store update can briefly bring back the old vibrateOnly.
+        eventually { vm.uiState.value.bellVolumePercent == 70 && vm.uiState.value.vibrateOnly }
+
+        viewModelStore.clear()
+        val reopened = newViewModel()
+        eventually { reopened.uiState.value.bellVolumePercent == 70 && reopened.uiState.value.vibrateOnly }
+    }
+
     private fun newViewModel(): TimerViewModel {
         // Not AndroidViewModelFactory.getInstance(): it caches the first test's Application.
         val factory = ViewModelProvider.AndroidViewModelFactory(app)
