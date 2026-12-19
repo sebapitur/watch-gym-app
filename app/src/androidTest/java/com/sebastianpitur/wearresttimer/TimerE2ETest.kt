@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -269,9 +270,19 @@ class TimerE2ETest {
         composeRule.waitForIdle()
         // On a freshly booted emulator the Compose UI can attach after the activity
         // resumes; wait for it so a test's first click doesn't find no hierarchy.
-        waitUntil(timeoutMs = 15_000) {
-            composeRule.onAllNodesWithTag("toggleButton", useUnmergedTree = true)
-                .fetchSemanticsNodes().isNotEmpty()
+        // The CI watch emulator can need more than 15 s (system UI still settling
+        // over the app), so retry for up to 45 s, waking the screen between tries.
+        for (attempt in 1..3) {
+            try {
+                waitUntil(timeoutMs = 15_000) {
+                    composeRule.onAllNodesWithTag("toggleButton", useUnmergedTree = true)
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+                break
+            } catch (e: ComposeTimeoutException) {
+                if (attempt == 3) throw e
+                wakeDevice()
+            }
         }
         return scenario
     }
