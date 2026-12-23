@@ -126,3 +126,11 @@ Allow the user to skip the current rest by **holding the countdown area (minutes
 - Phone: same skip behavior; bell/vibration follows Bell volume and “Vibrate only”.
 - Confirm natural finish still works and does not double-count.
 - Confirm pause/reset/preset/counter-reset behavior unchanged.
+
+## Update (2026-12-23)
+Superseded by `docs/plans/remove-bottom-reset-button.md`.
+
+- Hold duration changed from **3 seconds** to **2 seconds**.
+- Countdown-rectangle hold while **running** still skips the rest (early finish, +1 set, ready, session stays active, receiver-owned feedback).
+- Countdown-rectangle hold while **not running** (ready/paused) performs a **soft reset** (returns to selected duration/ready, does not count a set, does not reset counter, no finish feedback).
+- Bottom Reset is removed; top `↺` becomes a **2-second hold-to-Quit** full reset (stops rest without counting, Set 1, ready, selected duration, ends session, keeps preset/bell settings).
