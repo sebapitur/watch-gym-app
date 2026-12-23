@@ -42,6 +42,7 @@ Allow the user to skip the current rest by **holding the countdown area (minutes
   - `holdColor: Color = Color.Red`
 - When `holdProgress > 0f`, draw a second segment over the same rounded-rect contour (`0f .. length * holdProgress.coerceIn(0f, 1f)`) in `holdColor`, on top of the existing track/indicator.
 - Reuse the existing `roundedRectFromTopCenter` / `PathMeasure` contour so the red indicator follows the exact same rectangle limits.
+- For testability, when `holdProgress > 0f` expose the overlay as a semantics node: `Modifier.testTag("holdProgress").semantics { progressBarRangeInfo = ProgressBarRangeInfo(holdProgress, 0f..1f) }`. No node exists when not holding.
 
 ### 2) `app/src/main/java/.../alarm/RestAlarmReceiver.kt`
 - Add a small helper to deliver a finish now (used by skip), e.g. `deliverFinishNow(context, expectedEndTimeMillis)` / `fireNow(...)` that:
@@ -54,9 +55,9 @@ Allow the user to skip the current rest by **holding the countdown area (minutes
 - Add `fun skipRest()`:
   - Guard: only when `_uiState.value.isRunning` (and not idle/paused). No-op otherwise.
   - Capture the active end time (from UI state / current store state) as `expectedEndTimeMillis`.
-  - Cancel `tickerJob`.
+  - Do **not** cancel `tickerJob`: the display must keep updating until the store changes, and `finishIfActive` already stops the ticker from counting the set twice.
   - Cancel the scheduled alarm and trigger the receiver finish-now path (`RestAlarmReceiver.cancel`/`deliverFinishNow`) so the receiver performs the normal finish (feedback + idempotent count + notification).
-  - Update UI optimistically/consistently to the finished-ready state as needed, but rely on store/receiver idempotent finish for the authoritative counter. (Follow the existing finish handling pattern; avoid double-count.)
+  - No optimistic UI update: the screen switches to `ready` / set +1 only when the receiver's `finishIfActive` writes to the store and the collector mirrors it (like every other transition). The short gap (usually tens of ms) between hold completion and the store update is accepted.
 - Ensure skip is safe if called when no active end time exists.
 
 ### 4) `app/src/main/java/.../presentation/TimerScreen.kt` (watch)
@@ -85,7 +86,7 @@ Allow the user to skip the current rest by **holding the countdown area (minutes
 
 ### Unit tests (JVM / Robolectric)
 - `app/src/test/.../presentation/TimerViewModelTest.kt`
-  - Skipping a running rest: cancels alarm, results in ready state with selected duration, `isRunning == false`, `endTimeMillis == null`, counter incremented by 1.
+  - Skipping a running rest (assert with `eventually { }`, since the state changes only after the receiver writes to the store): cancels alarm, results in ready state with selected duration, `isRunning == false`, `endTimeMillis == null`, counter incremented by 1.
   - Skip while idle does nothing.
   - Skip while paused does nothing (paused has no running rest).
   - Skip is idempotent vs. natural/receiver finish (no double increment).
@@ -102,6 +103,11 @@ Allow the user to skip the current rest by **holding the countdown area (minutes
   - Assert: `statusText == "ready"`, counter incremented (`Set: 2` after first rest), time reset to selected duration, presets re-enabled as appropriate.
   - Assert no double increment after waiting briefly.
 - Ensure the gesture works with the existing `useUnmergedTree = true` node lookup pattern.
+- Add a hold-indicator test (watch and phone):
+  - Start a rest, then `performTouchInput { down(center) }` on `countdownBox` and advance ~1500 ms without releasing.
+  - Assert `holdProgress` exists and its `ProgressBarRangeInfo.current` is between 0 and 1 (exclusive), and the status is still resting.
+  - `up()`, then assert `holdProgress` no longer exists, the status is still resting and the set count is unchanged (early release does nothing).
+  - Also assert `holdProgress` does not exist before any press, and that pressing while paused or idle never creates it.
 
 ## Docs
 - Update `README.md` **Behavior** section:
