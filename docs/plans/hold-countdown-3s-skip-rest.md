@@ -132,5 +132,5 @@ Superseded by `docs/plans/remove-bottom-reset-button.md`.
 
 - Hold duration changed from **3 seconds** to **2 seconds**.
 - Countdown-rectangle hold while **running** still skips the rest (early finish, +1 set, ready, session stays active, receiver-owned feedback).
-- Countdown-rectangle hold while **not running** (ready/paused) performs a **soft reset** (returns to selected duration/ready, does not count a set, does not reset counter, no finish feedback).
+- Countdown-rectangle hold while **not running** (ready/paused) performs a **soft reset** for the next exercise (returns to selected duration/ready, sets counter to `Set: 1`, keeps workout session active, no finish feedback).
 - Bottom Reset is removed; top `↺` becomes a **2-second hold-to-Quit** full reset (stops rest without counting, Set 1, ready, selected duration, ends session, keeps preset/bell settings).

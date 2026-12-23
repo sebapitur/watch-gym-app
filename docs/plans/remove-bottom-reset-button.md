@@ -7,7 +7,7 @@ Simplify reset controls and add hold gestures on the countdown rectangle:
 - Replace the top `↺` button (next to `Set: N`) with a **Quit** action that requires a **2-second long press** (full reset / quit workout).
 - On the countdown digit rectangle:
   - **while running (resting):** 2-second hold = **skip rest** (early finish).
-  - **while not running (ready/paused):** 2-second hold = **soft reset**.
+  - **while not running (ready/paused):** 2-second hold = **soft reset** (for switching exercises).
 
 Applies to both UIs (`TimerScreen` watch, `PhoneTimerScreen` phone). Keep behavior consistent with the existing timer architecture.
 
@@ -50,20 +50,22 @@ Target: the countdown digit/minutes-seconds rectangle (`countdownBox`) on both w
 - Edge case: if the rest reaches 0 naturally during the hold, the normal finish wins (counted once) and the hold becomes a no-op.
 
 #### B2. While not running (`ready` / idle / paused, `isRunning == false`): soft reset
+Used when moving to a new exercise.
+
 - Continuous **2-second** hold on countdown rectangle.
 - Releasing early cancels; no action.
 - Triggers once at 2 seconds.
-- Result = **soft reset** (timer position reset, not quit):
+- Result = **soft reset**:
   - Cancels any scheduled alarm (defensive; should be none when not running).
   - Clears paused/running timer state and returns to the selected duration, `ready`.
-  - Does **not** count a set.
-  - Does **not** change the counter (`Set: N` stays the same).
-  - Keeps the workout session active state as appropriate for a non-running ready timer; does **not** end session metadata except as required by existing store semantics. (Implementation should be explicit: no counter reset, no `lastActivityMillis` clear unless needed; prefer keeping session active if it was active.)
-  - Keeps preset and bell settings.
+  - Sets the counter back to 0 (displayed as `Set: 1`).
+  - Does **not** count a finished rest.
+  - Keeps the workout session active (does not end the session / does not clear `lastActivityMillis`).
+  - Keeps the selected preset and bell settings.
 - No finish feedback (no bell/vibration) because this is not a finished rest.
-- If already idle at selected duration, soft reset is a harmless no-op visually but should still be safe/idempotent.
+- If already idle at selected duration and `Set: 1`, it is a harmless no-op but must be safe/idempotent.
 
-> Note: “Soft reset” is specified by the user request as “long press on the timer digit rectangle when timer is not running is soft reset”. The exact store transition should be confirmed during implementation, but must not increment the counter and must not behave like Quit.
+**Difference vs Quit (top button):** soft reset is for “next exercise” during an ongoing workout — it resets timer position + set count but **keeps the workout session active**. Quit is for ending the workout — it also ends the session.
 
 ### C) Hold UX / visual indicator
 - Same 2-second hold UX for all hold actions (skip, soft reset, quit hold if an indicator is shown).
@@ -98,28 +100,30 @@ Target: the countdown digit/minutes-seconds rectangle (`countdownBox`) on both w
 - Keep finish side effects in receiver only.
 
 ### 3) `app/src/main/java/.../presentation/TimerViewModel.kt`
-- Keep full-reset/quit behavior in `resetTimer()` (or rename to `quitWorkout()` but keep compatibility/wiring clear). It must match section A.
+- Keep full-reset/quit behavior in `resetTimer()` (or rename to `quitWorkout()` but keep wiring clear). It must match section A.
 - Add `skipRest()` for running rest only:
   - no-op unless running and has active end time.
   - do not optimistically mutate counter/ready state except as needed; rely on receiver `finishIfActive` + store collector.
   - do not cancel ticker prematurely in a way that prevents normal reconciliation; follow existing safe pattern (see previous skip plan notes).
 - Add `softReset()` for not-running state:
-  - no-op or safe reset when idle/paused.
+  - no-op or safe when running (countdown hold should call skip in that case).
   - cancels alarm defensively.
-  - clears paused remaining/end state and restores selected duration/ready without touching counter and without ending session.
-  - likely needs a small `TimerStore` transition (e.g. `clearPausedToReady()` / `softReset()`) that removes `END_TIME_MILLIS` and `REMAINING_SEC_AT_PAUSE` but keeps `COUNTER`, `SELECTED_DURATION_SEC`, bell settings, and `LAST_ACTIVITY_MILLIS` (confirm exact session expectation).
+  - clears paused remaining/end state and restores selected duration/ready.
+  - resets counter to 0 (`Set: 1`).
+  - keeps workout session active (does not clear `lastActivityMillis`).
+  - likely needs a dedicated `TimerStore` transition (e.g. `softReset()` / `resetForNextExercise()`).
 - Remove `resetCounter()` only if fully unused after quit-button wiring changes.
 
 ### 4) `app/src/main/java/.../data/TimerStore.kt`
 - Keep `reset()` as full quit/reset (used by quit action and test helpers).
-- Add a dedicated soft-reset transition if needed (preferred over overloading `selectDuration`):
+- Add a dedicated soft-reset transition (preferred over reusing `reset()` / `resetCounter()` / `selectDuration()`):
   - clear `END_TIME_MILLIS`
   - clear `REMAINING_SEC_AT_PAUSE`
-  - keep `COUNTER`
+  - set `COUNTER` to 0
   - keep `SELECTED_DURATION_SEC`
-  - keep `LAST_ACTIVITY_MILLIS` (so session remains active) unless product decision says otherwise
+  - keep `LAST_ACTIVITY_MILLIS` (session remains active)
   - keep bell settings
-- Do not add stored fields unless strictly necessary.
+- Do not add stored fields unless strictly necessary. If added, clear in `TimerStore.reset()` and test reset helpers.
 
 ### 5) `app/src/main/java/.../presentation/TimerScreen.kt` (watch)
 - Remove bottom `resetTimerButton`.
@@ -142,9 +146,9 @@ Target: the countdown digit/minutes-seconds rectangle (`countdownBox`) on both w
 - Update `README.md` Behavior section:
   - remove bottom Reset.
   - document top Quit (2s hold) full reset semantics.
-  - document countdown 2s hold: skip while running; soft reset while not running.
+  - document countdown 2s hold: skip while running; soft reset while not running (resets timer to selected duration and sets to `Set: 1`, keeps session active, no finish feedback).
   - document 2s red hold indicator.
-- Update `docs/plans/hold-countdown-3s-skip-rest.md` to note it is superseded/adjusted: hold duration is 2s, and countdown hold while not running is soft reset; top button becomes 2s hold-to-quit. (Or replace with this plan as the source of truth.)
+- Update `docs/plans/hold-countdown-3s-skip-rest.md` note to match the final soft-reset behavior (sets to 1).
 
 ## Tests (keep ViewModel + E2E in step)
 
@@ -154,19 +158,19 @@ Target: the countdown digit/minutes-seconds rectangle (`countdownBox`) on both w
   - skip while running: increments counter once, returns to ready/selected duration, cancels alarm; assert with `eventually { }`.
   - skip no-op while idle/paused.
   - skip idempotent vs natural finish.
-  - soft reset while paused: clears pause, returns to selected duration/ready, keeps counter unchanged, no alarm scheduled, does not end session/counter.
-  - soft reset while idle: no harmful side effects.
+  - soft reset while paused: clears pause, returns to selected duration/ready, sets counter to 0 (`Set: 1`), no alarm scheduled, keeps session active.
+  - soft reset while idle after completed sets: returns to selected duration/ready, sets counter to 0, keeps session active, no finish feedback side effects.
 - `RestAlarmReceiverTest`
   - `deliverFinishNow`/skip path same as finish; idempotent.
 - `TimerStoreTest`
-  - add/adjust tests for soft-reset transition (keeps counter + selected duration + bell settings + lastActivityMillis as specified; clears end/pause).
+  - add tests for soft-reset transition (clears end/pause, sets counter to 0, keeps selected duration, keeps lastActivityMillis/session active, keeps bell settings).
   - keep `reset()` full-quit tests; remove `resetCounter_*` tests only if `resetCounter()` removed.
 
 ### Instrumentation E2E (`TimerE2ETest.kt`)
 - Replace `resetTimerButton` usage with top quit control hold (2s) and assert full reset outcomes.
 - Add/adjust countdown hold tests:
   - running + hold countdown 2s => skip (Set increments once, ready, selected duration).
-  - not running/paused + hold countdown 2s => soft reset (returns to selected duration/ready, counter unchanged).
+  - not running/paused + hold countdown 2s => soft reset (ready, selected duration, `Set: 1`, counter persisted as 0; session still active as appropriate).
   - release before 2s => no action.
   - hold indicator appears only while holding and disappears on release/cancel.
 - Update any test names/comments that mention “Reset button”.
@@ -183,6 +187,6 @@ Target: the countdown digit/minutes-seconds rectangle (`countdownBox`) on both w
 - Watch/phone: no bottom Reset button.
 - Top Quit requires 2s hold; shows hold feedback; fully resets (Set 1, ready, selected duration, session ended) and keeps preset/bell settings.
 - Running rest: hold countdown 2s => skip (set +1, ready, selected duration, session still active), with normal finish feedback.
-- Paused/not running: hold countdown 2s => soft reset (ready, selected duration, counter unchanged, no finish feedback).
+- Paused/not running: hold countdown 2s => soft reset (ready, selected duration, `Set: 1`, session still active), no finish feedback.
 - Releasing before 2s never triggers skip/soft reset/quit.
 - Natural finish still works and no double-count with skip.
