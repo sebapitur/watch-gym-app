@@ -120,6 +120,20 @@ class RestAlarmReceiver : BroadcastReceiver() {
             }
         }
 
+        /**
+         * Skip: finishes the rest ending at [endTimeMillis] now, through this receiver, so a
+         * skip vibrates/rings and counts exactly like a normal finish.
+         */
+        fun finishNow(context: Context, endTimeMillis: Long) {
+            cancel(context)
+            context.sendBroadcast(
+                Intent(context, RestAlarmReceiver::class.java).apply {
+                    action = ACTION_FINISH
+                    putExtra(EXTRA_END_TIME_MILLIS, endTimeMillis)
+                },
+            )
+        }
+
         fun cancel(context: Context) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val pendingIntent = pendingIntent(context, 0L)

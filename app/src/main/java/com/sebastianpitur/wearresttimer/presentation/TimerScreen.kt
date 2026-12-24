@@ -1,6 +1,18 @@
 package com.sebastianpitur.wearresttimer.presentation
 
+import android.app.Activity
+import androidx.compose.ui.platform.LocalContext
+
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -21,7 +32,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.wear.compose.material.Button
 import androidx.wear.compose.material.ButtonDefaults
 import androidx.wear.compose.material.CompactButton
 import androidx.wear.compose.material.MaterialTheme
@@ -32,6 +42,9 @@ import com.sebastianpitur.wearresttimer.data.shownSets
 @Composable
 fun TimerScreen(viewModel: TimerViewModel, ambientNowMillis: Long? = null) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // Quit also closes the app (on the watch, back to the watch face).
+    val activity = LocalContext.current as? Activity
+    val quit = { viewModel.resetTimer { activity?.finish() } }
 
     if (ambientNowMillis != null) {
         AmbientTimerScreen(state = state, nowMillis = ambientNowMillis)
@@ -41,25 +54,20 @@ fun TimerScreen(viewModel: TimerViewModel, ambientNowMillis: Long? = null) {
     val total = state.selectedDurationSec.coerceAtLeast(1)
     val remaining = state.remainingSec.coerceIn(0, total)
     val progress = remaining.toFloat() / total.toFloat()
+    var countdownHold by remember { mutableFloatStateOf(0f) }
+    var quitHold by remember { mutableFloatStateOf(0f) }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxSize().background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
         ) {
-            CounterRow(
-                counter = shownSets(state.counter),
-                onReset = viewModel::resetCounter,
-            )
-
-            Spacer(modifier = Modifier.height(3.dp))
+            // Room for the Quit band drawn over the top of the screen.
+            Spacer(modifier = Modifier.height(TopBandHeight))
+            Spacer(modifier = Modifier.weight(1f))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -67,9 +75,20 @@ fun TimerScreen(viewModel: TimerViewModel, ambientNowMillis: Long? = null) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 // Fills all the width left of the presets. The corner radius keeps
-                // the corners inside the round display at this width.
+                // the corners inside the round display at this width. Holding it skips
+                // the rest while resting, and starts over at set 1 otherwise.
                 Box(
-                    modifier = Modifier.weight(1f).height(110.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(108.dp)
+                        .testTag("countdownBox")
+                        .holdAction(
+                            key = state.isRunning,
+                            onProgress = { countdownHold = it },
+                            onComplete = {
+                                if (state.isRunning) viewModel.skipRest() else viewModel.softReset()
+                            },
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     RoundedRectProgress(
@@ -79,21 +98,35 @@ fun TimerScreen(viewModel: TimerViewModel, ambientNowMillis: Long? = null) {
                         strokeWidth = 5.dp,
                         indicatorColor = MaterialTheme.colors.primary,
                         trackColor = Color(0xFF2A2A2A),
+                        holdProgress = countdownHold,
+                        holdColor = if (state.isRunning) SkipColor else SoftResetColor,
                     )
+                    HoldProgressMarker(countdownHold)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = formatTime(remaining),
-                            fontSize = 48.sp,
+                            fontSize = 40.sp,
                             color = Color.White,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("timeText"),
                         )
-                        Text(
-                            text = if (state.isRunning) "resting" else "ready",
-                            fontSize = 9.sp,
-                            color = Color(0xFFB0B0B0),
-                            modifier = Modifier.testTag("statusText"),
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (state.isRunning) "resting" else "ready",
+                                fontSize = 12.sp,
+                                color = Color(0xFFB0B0B0),
+                                modifier = Modifier.testTag("statusText"),
+                            )
+                            Text(
+                                text = "Set: ${shownSets(state.counter)}",
+                                fontSize = 12.sp,
+                                color = Color(0xFFB7F7C0),
+                                modifier = Modifier.testTag("counterText"),
+                            )
+                        }
                     }
                 }
 
@@ -104,61 +137,61 @@ fun TimerScreen(viewModel: TimerViewModel, ambientNowMillis: Long? = null) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Button(
-                    onClick = {
-                        if (state.isRunning) viewModel.pause() else viewModel.startOrResume()
-                    },
-                    modifier = Modifier.size(44.dp).testTag("toggleButton"),
-                    colors = ButtonDefaults.primaryButtonColors(),
-                ) {
-                    Text(text = if (state.isRunning) "||" else "▶", fontSize = 14.sp)
-                }
-
-                CompactButton(
-                    onClick = viewModel::resetTimer,
-                    colors = ButtonDefaults.secondaryButtonColors(),
-                    backgroundPadding = 8.dp,
-                    modifier = Modifier.testTag("resetTimerButton"),
-                ) {
-                    Text("Reset", fontSize = 10.sp)
-                }
-            }
+            Spacer(modifier = Modifier.weight(1f))
+            // Room for the arc buttons drawn over the bottom of the screen.
+            Spacer(modifier = Modifier.height(ArcBandHeight))
         }
-    }
-}
 
-@Composable
-private fun CounterRow(
-    counter: Int,
-    onReset: () -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-    ) {
-        Text(
-            text = "Set: $counter",
-            fontSize = 12.sp,
-            color = Color(0xFFB7F7C0),
-            modifier = Modifier.testTag("counterText"),
-        )
-
-        CompactButton(
-            onClick = onReset,
-            colors = ButtonDefaults.secondaryButtonColors(),
-            backgroundPadding = 3.dp,
-            modifier = Modifier.testTag("counterReset"),
+        // Quit ends the workout: the top of the round screen, held for 2 s (fills red).
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(TopBandHeight)
+                .clip(CircleBandShape(top = true))
+                .background(Color(0xFF3A3A3A))
+                .drawBehind {
+                    drawRect(QuitColor, size = Size(size.width * quitHold, size.height))
+                }
+                .holdAction(key = Unit, onProgress = { quitHold = it }, onComplete = quit)
+                .testTag("quitButton"),
+            contentAlignment = Alignment.BottomCenter,
         ) {
-            Text("↺", fontSize = 14.sp)
+            HoldProgressMarker(quitHold, tag = "quitHoldProgress")
+            Text(
+                text = "Quit",
+                fontSize = 11.sp,
+                color = Color.White,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
+
+        // Start/pause: the whole bottom of the round screen.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(ArcBandHeight)
+                .clip(CircleBandShape(top = false))
+                .background(MaterialTheme.colors.primary)
+                .clickable(role = Role.Button) {
+                    if (state.isRunning) viewModel.pause() else viewModel.startOrResume()
+                }
+                .testTag("toggleButton"),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Text(
+                text = if (state.isRunning) "||" else "▶",
+                fontSize = 16.sp,
+                color = Color.Black,
+                modifier = Modifier.padding(top = 10.dp),
+            )
         }
     }
 }
+
+private val TopBandHeight = 34.dp
+private val ArcBandHeight = 44.dp
 
 @Composable
 private fun PresetsColumn(

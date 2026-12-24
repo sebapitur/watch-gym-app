@@ -82,6 +82,24 @@ class TimerStoreTest {
     }
 
     @Test
+    fun softReset_goesBackToSetOne_butKeepsThePresetAndTheSession() = runBlocking {
+        store.selectDuration(60)
+        store.setCounter(4)
+        store.pause(remainingSec = 20)
+        val activity = store.current().lastActivityMillis
+        store.softReset()
+        assertEquals(TimerState(selectedDurationSec = 60, lastActivityMillis = activity), store.current())
+    }
+
+    @Test
+    fun finishIfActive_beforeTheDeadline_doesNotPutTheSessionInTheFuture() = runBlocking {
+        val end = System.currentTimeMillis() + 60_000L
+        store.start(endTimeMillis = end)
+        assertTrue(store.finishIfActive(end))
+        assertTrue(store.current().lastActivityMillis!! < end)
+    }
+
+    @Test
     fun bellVolume_staysBetweenTenAndAHundredPercent() = runBlocking {
         store.setBellVolume(70)
         assertEquals(70, store.current().bellVolumePercent)

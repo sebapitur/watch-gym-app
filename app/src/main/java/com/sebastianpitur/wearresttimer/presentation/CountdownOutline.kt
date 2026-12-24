@@ -26,6 +26,9 @@ internal fun RoundedRectProgress(
     strokeWidth: Dp,
     indicatorColor: Color,
     trackColor: Color,
+    /** 0..1 while a hold is in progress: drawn over the outline in [holdColor]. */
+    holdProgress: Float = 0f,
+    holdColor: Color = Color.Red,
 ) {
     Canvas(modifier) {
         val stroke = strokeWidth.toPx()
@@ -47,6 +50,14 @@ internal fun RoundedRectProgress(
             val remaining = Path()
             measure.getSegment(0f, measure.length * fraction, remaining, startWithMoveTo = true)
             drawPath(remaining, indicatorColor, style = Stroke(width = stroke, cap = StrokeCap.Round))
+        }
+
+        val hold = holdProgress.coerceIn(0f, 1f)
+        if (hold > 0f) {
+            val measure = PathMeasure().apply { setPath(outline, forceClosed = false) }
+            val held = Path()
+            measure.getSegment(0f, measure.length * hold, held, startWithMoveTo = true)
+            drawPath(held, holdColor, style = Stroke(width = stroke * 1.4f, cap = StrokeCap.Round))
         }
     }
 }
