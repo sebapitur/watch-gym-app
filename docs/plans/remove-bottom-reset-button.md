@@ -212,3 +212,6 @@ Make these two controls fill the round watch space by rendering them as parts of
 - Paused/not running: hold countdown 2s => soft reset (ready, selected duration, `Set: 1`, session still active), no finish feedback, amber hold progress.
 - Releasing before 2s never triggers skip/soft reset/quit.
 - Natural finish still works and no double-count with skip.
+
+## Update (2026-12-24): implemented layout
+After seeing it on the emulator, the layout changed: Quit is the **top** band of the round screen (not bottom right), ▶/|| alone is the whole bottom band, and `Set: N` moved inside the countdown box under the status. On the phone, Quit ("Hold to quit") is at the top and `Set: N` is in the countdown box too.

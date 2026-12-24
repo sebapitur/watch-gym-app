@@ -1,6 +1,16 @@
 package com.sebastianpitur.wearresttimer.presentation
 
+import android.app.Activity
+import androidx.compose.ui.platform.LocalContext
+
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -18,7 +28,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -60,10 +69,14 @@ private val PhoneColors = darkColorScheme(
 @Composable
 fun PhoneTimerScreen(viewModel: TimerViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // Quit also closes the app (on the watch, back to the watch face).
+    val activity = LocalContext.current as? Activity
+    val quit = { viewModel.resetTimer { activity?.finish() } }
 
     val total = state.selectedDurationSec.coerceAtLeast(1)
     val remaining = state.remainingSec.coerceIn(0, total)
     val progress = remaining.toFloat() / total.toFloat()
+    var countdownHold by remember { mutableFloatStateOf(0f) }
 
     MaterialTheme(colorScheme = PhoneColors) {
         BoxWithConstraints(
@@ -95,15 +108,24 @@ fun PhoneTimerScreen(viewModel: TimerViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CounterRow(
-                        counter = shownSets(state.counter),
-                        onReset = viewModel::resetCounter,
-                    )
+                    QuitButton(onQuit = quit)
                     if (bellOnTop) bellRow(Modifier.weight(1f))
                 }
 
+                // Holding the countdown skips the rest while resting, and starts over at
+                // set 1 otherwise.
                 BoxWithConstraints(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("countdownBox")
+                        .holdAction(
+                            key = state.isRunning,
+                            onProgress = { countdownHold = it },
+                            onComplete = {
+                                if (state.isRunning) viewModel.skipRest() else viewModel.softReset()
+                            },
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     // Scale the digits with the box so landscape still fits.
@@ -115,7 +137,10 @@ fun PhoneTimerScreen(viewModel: TimerViewModel) {
                         strokeWidth = 8.dp,
                         indicatorColor = Accent,
                         trackColor = Color(0xFF2A2A2A),
+                        holdProgress = countdownHold,
+                        holdColor = if (state.isRunning) SkipColor else SoftResetColor,
                     )
+                    HoldProgressMarker(countdownHold)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = formatTime(remaining),
@@ -124,12 +149,23 @@ fun PhoneTimerScreen(viewModel: TimerViewModel) {
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("timeText"),
                         )
-                        Text(
-                            text = if (state.isRunning) "resting" else "ready",
-                            fontSize = 16.sp,
-                            color = Color(0xFFB0B0B0),
-                            modifier = Modifier.testTag("statusText"),
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (state.isRunning) "resting" else "ready",
+                                fontSize = 22.sp,
+                                color = Color(0xFFB0B0B0),
+                                modifier = Modifier.testTag("statusText"),
+                            )
+                            Text(
+                                text = "Set: ${shownSets(state.counter)}",
+                                fontSize = 22.sp,
+                                color = Color(0xFFB7F7C0),
+                                modifier = Modifier.testTag("counterText"),
+                            )
+                        }
                     }
                 }
 
@@ -141,48 +177,40 @@ fun PhoneTimerScreen(viewModel: TimerViewModel) {
 
                 if (!bellOnTop) bellRow(Modifier.fillMaxWidth())
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Button(
+                    onClick = {
+                        if (state.isRunning) viewModel.pause() else viewModel.startOrResume()
+                    },
+                    modifier = Modifier.fillMaxWidth().height(72.dp).testTag("toggleButton"),
                 ) {
-                    Button(
-                        onClick = {
-                            if (state.isRunning) viewModel.pause() else viewModel.startOrResume()
-                        },
-                        modifier = Modifier.weight(2f).height(72.dp).testTag("toggleButton"),
-                    ) {
-                        Text(text = if (state.isRunning) "||" else "▶", fontSize = 28.sp)
-                    }
-                    OutlinedButton(
-                        onClick = viewModel::resetTimer,
-                        modifier = Modifier.weight(1f).height(72.dp).testTag("resetTimerButton"),
-                    ) {
-                        Text("Reset", fontSize = 18.sp)
-                    }
+                    Text(text = if (state.isRunning) "||" else "▶", fontSize = 28.sp)
                 }
             }
         }
     }
 }
 
+/** Quit ends the workout, so it needs a 2 s hold; it fills red meanwhile. */
 @Composable
-private fun CounterRow(
-    counter: Int,
-    onReset: () -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        Text(
-            text = "Set: $counter",
-            fontSize = 26.sp,
-            color = Color(0xFFB7F7C0),
-            modifier = Modifier.testTag("counterText"),
-        )
-        OutlinedButton(onClick = onReset, modifier = Modifier.testTag("counterReset")) {
-            Text("↺", fontSize = 20.sp)
+private fun QuitButton(onQuit: () -> Unit) {
+    var quitHold by remember { mutableFloatStateOf(0f) }
+    Row {
+        val shape = RoundedCornerShape(50)
+        Box(
+            modifier = Modifier
+                .height(40.dp)
+                .widthIn(min = 88.dp)
+                .clip(shape)
+                .border(1.dp, QuitColor, shape)
+                .drawBehind {
+                    drawRect(QuitColor, size = Size(size.width * quitHold, size.height))
+                }
+                .holdAction(key = Unit, onProgress = { quitHold = it }, onComplete = onQuit)
+                .testTag("quitButton"),
+            contentAlignment = Alignment.Center,
+        ) {
+            HoldProgressMarker(quitHold, tag = "quitHoldProgress")
+            Text("Hold to quit", fontSize = 14.sp, color = Color.White, modifier = Modifier.padding(horizontal = 14.dp))
         }
     }
 }

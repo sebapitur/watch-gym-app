@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -73,9 +75,9 @@ class TimerE2ETest {
     }
 
     @Test
-    fun start_pause_resume_and_reset() {
+    fun start_pause_resume_and_quit() {
         runBlocking { TimerStore(context).setCounter(3) }
-        launch(testDurationSec = 20).use {
+        launch(testDurationSec = 20).use { scenario ->
             waitForText("timeText", "0:20")
 
             // Real UI click only (start)
@@ -96,14 +98,29 @@ class TimerE2ETest {
             waitForText("statusText", "resting")
             waitUntil(timeoutMs = 10_000) { readText("timeText") != pausedAt }
 
-            // Pause then reset via real UI clicks
-            node("toggleButton").performClick()
-            waitForText("statusText", "ready")
+            // A short press on Quit does nothing...
+            node("quitButton").performTouchInput { down(center); up() }
+            Thread.sleep(500)
+            assertEquals("resting", readText("statusText"))
+
+            // ...a 2 s hold quits, also while resting, and closes the app.
             waitForText("counterText", "Set: 4")
-            node("resetTimerButton").performClick()
-            waitForText("timeText", "0:20")
-            waitForText("statusText", "ready")
-            waitForText("counterText", "Set: 1")
+            // The hold fires during the press or on release; either way the screen then closes,
+            // so a release after it has gone is fine to fail.
+            node("quitButton").performTouchInput { down(center) }
+            Thread.sleep(2_600)
+            runCatching { node("quitButton").performTouchInput { up() } }
+            val deadline = System.currentTimeMillis() + 10_000
+            while (scenario.state != Lifecycle.State.DESTROYED) {
+                assertTrue("Quit should close the app", System.currentTimeMillis() < deadline)
+                Thread.sleep(100)
+            }
+            val persisted = runBlocking { TimerStore(context).current() }
+            assertEquals(0, persisted.counter)
+            assertNull(persisted.endTimeMillis)
+            assertNull(persisted.remainingSecAtPause)
+            assertNull(persisted.lastActivityMillis)
+            assertEquals(20, persisted.selectedDurationSec)
         }
     }
 
@@ -222,20 +239,55 @@ class TimerE2ETest {
     }
 
     @Test
-    fun counterReset_goesBackToSetOne() {
+    fun holdCountdown_whileResting_skipsTheRest() {
+        runBlocking { TimerStore(context).setCounter(1) }
+        launch(testDurationSec = 60).use {
+            waitForText("counterText", "Set: 2")
+            node("toggleButton").performClick()
+            waitForText("statusText", "resting")
+
+            // Letting go early does nothing, and the hold indicator goes away.
+            node("countdownBox").performTouchInput { down(center) }
+            Thread.sleep(1_000)
+            val progress = node("holdProgress").fetchSemanticsNode()
+                .config[SemanticsProperties.ProgressBarRangeInfo].current
+            assertTrue("hold progress $progress", progress > 0f && progress < 1f)
+            node("countdownBox").performTouchInput { up() }
+            composeRule.waitUntil(2_000) {
+                composeRule.onAllNodesWithTag("holdProgress", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            }
+            assertEquals("resting", readText("statusText"))
+            assertEquals("Set: 2", readText("counterText"))
+
+            hold("countdownBox")
+            waitForText("statusText", "ready")
+            waitForText("counterText", "Set: 3")
+            waitForText("timeText", "1:00")
+            Thread.sleep(1_500)
+            assertEquals(2, runBlocking { TimerStore(context).current().counter })
+            assertTrue(runBlocking { TimerStore(context).current().isSessionActive(System.currentTimeMillis()) })
+        }
+    }
+
+    @Test
+    fun holdCountdown_whilePaused_startsOverAtSetOne() {
         runBlocking { TimerStore(context).setCounter(4) }
-
-        launch().use {
+        launch(testDurationSec = 30).use {
             waitForText("counterText", "Set: 5")
+            node("toggleButton").performClick()
+            waitForText("statusText", "resting")
+            waitUntil(timeoutMs = 10_000) { secondsOf(readText("timeText")) < 30 }
+            node("toggleButton").performClick()
+            waitForText("statusText", "ready")
 
-            // Real UI click on the reset (↺) control
-            node("counterReset").performClick()
-
+            hold("countdownBox")
             waitForText("counterText", "Set: 1")
-            // The UI updates at once; the DataStore write is async, so wait for it.
+            waitForText("timeText", "0:30")
+            waitForText("statusText", "ready")
             waitUntil(timeoutMs = 5_000) { runBlocking { TimerStore(context).current().counter } == 0 }
-            val persisted = runBlocking { TimerStore(context).current().counter }
-            assertEquals(0, persisted)
+            val persisted = runBlocking { TimerStore(context).current() }
+            assertNull(persisted.remainingSecAtPause)
+            assertTrue(persisted.isSessionActive(System.currentTimeMillis()))
         }
     }
 
@@ -285,6 +337,13 @@ class TimerE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         return scenario
+    }
+
+    /** Holds [tag] past the 2 s hold time, then lets go. */
+    private fun hold(tag: String) {
+        node(tag).performTouchInput { down(center) }
+        Thread.sleep(2_600)
+        node(tag).performTouchInput { up() }
     }
 
     private fun node(tag: String) = composeRule.onNodeWithTag(tag, useUnmergedTree = true)

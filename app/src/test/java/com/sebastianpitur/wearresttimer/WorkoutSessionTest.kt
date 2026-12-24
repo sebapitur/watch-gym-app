@@ -61,19 +61,14 @@ class WorkoutSessionTest {
     }
 
     @Test
-    fun counterReset_endsTheSession_onlyWhenIdle() = runBlocking {
-        store.start(now() + 60_000)
-        store.resetCounter()
-        assertTrue("running", store.current().isSessionActive(now()))
-
+    fun softReset_keepsTheSession() = runBlocking {
         store.pause(30)
-        store.resetCounter()
+        store.softReset()
         assertTrue("paused", store.current().isSessionActive(now()))
 
         store.selectDuration(60)
-        assertTrue("idle, before the reset", store.current().isSessionActive(now()))
-        store.resetCounter()
-        assertNull("idle, after the reset", store.current().sessionEndMillis())
+        store.softReset()
+        assertTrue("idle", store.current().isSessionActive(now()))
     }
 
     @Test

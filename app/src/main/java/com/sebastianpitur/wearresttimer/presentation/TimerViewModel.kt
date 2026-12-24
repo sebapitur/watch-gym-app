@@ -133,13 +133,18 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.pause(remaining) }
     }
 
-    /** The Reset button: back to the selected duration and to set 1. */
-    fun resetTimer() {
+    /**
+     * Quit (holding the top button): back to the selected duration and set 1, ends the
+     * workout. [onDone] runs once that is stored, e.g. to close the app.
+     */
+    fun resetTimer(onDone: () -> Unit = {}) {
         tickerJob?.cancel()
         RestAlarmReceiver.cancel(appContext)
         viewModelScope.launch {
             store.reset()
             val state = store.current()
+            // Now, not from the collector: closing the app may cancel it first.
+            TimerNotification.update(appContext, state)
             _uiState.update {
                 it.copy(
                     selectedDurationSec = state.selectedDurationSec,
@@ -149,14 +154,31 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                     endTimeMillis = null,
                 )
             }
+            onDone()
         }
     }
 
-    fun resetCounter() {
-        // Update the displayed counter immediately as well as persisting it, so
-        // the reset is never lost to an in-flight collector emission.
-        _uiState.update { it.copy(counter = 0) }
-        viewModelScope.launch { store.resetCounter() }
+    /**
+     * Holding the countdown while resting: ends the rest now as a normal finish (set + 1,
+     * vibration/bell). The receiver does the finish; the screen follows the store.
+     */
+    fun skipRest() {
+        val state = _uiState.value
+        if (!state.isRunning) return
+        val endTime = state.endTimeMillis ?: return
+        RestAlarmReceiver.finishNow(appContext, endTime)
+    }
+
+    /**
+     * Holding the countdown while no rest runs: back to the selected duration and set 1 for
+     * the next exercise. The workout session goes on.
+     */
+    fun softReset() {
+        if (_uiState.value.isRunning || startPending) return
+        tickerJob?.cancel()
+        RestAlarmReceiver.cancel(appContext)
+        _uiState.update { it.copy(remainingSec = it.selectedDurationSec, counter = 0, endTimeMillis = null) }
+        viewModelScope.launch { store.softReset() }
     }
 
     /** Phone only. Also plays the bell once, so the new volume can be heard. */

@@ -190,24 +190,69 @@ class TimerViewModelTest {
     }
 
     @Test
-    fun counterReset_resetsNonZeroCounterToZero() = runBlocking {
-        store.setCounter(5)
+    fun skip_whileResting_countsTheSetOnce_andKeepsTheSession() = runBlocking {
+        store.selectDuration(90)
+        store.setCounter(2)
         val vm = newViewModel()
-        eventually { vm.uiState.value.counter == 5 }
-        vm.resetCounter()
-        eventually { vm.uiState.value.counter == 0 && persisted().counter == 0 }
+        vm.startOrResume()
+        eventually { vm.uiState.value.endTimeMillis != null }
+
+        vm.skipRest()
+        vm.skipRest() // a second hold right after must not count again
+        eventually { persisted().endTimeMillis == null && vm.uiState.value.counter == 3 }
+        idleMain()
+        assertEquals(TimerUiState(selectedDurationSec = 90, remainingSec = 90, counter = 3), vm.uiState.value)
+        assertEquals(3, persisted().counter)
+        assertTrue(persisted().isSessionActive(System.currentTimeMillis()))
+        assertNull(alarms.peekNextScheduledAlarm())
     }
 
     @Test
-    fun counterReset_whenIdle_endsTheWorkoutSession() = runBlocking {
-        val end = System.currentTimeMillis() - 1_000L
-        store.start(endTimeMillis = end)
-        store.finishIfActive(end)
-        assertNotNull(persisted().lastActivityMillis)
-
+    fun skip_whilePausedOrIdle_doesNothing() = runBlocking {
         val vm = newViewModel()
-        vm.resetCounter()
-        eventually { persisted().lastActivityMillis == null }
+        vm.skipRest()
+        idleMain()
+        assertEquals(0, persisted().counter)
+
+        vm.startOrResume()
+        eventually { vm.uiState.value.endTimeMillis != null }
+        vm.pause()
+        eventually { persisted().remainingSecAtPause != null }
+        vm.skipRest()
+        idleMain()
+        Thread.sleep(100)
+        idleMain()
+        assertEquals(0, persisted().counter)
+        assertNotNull(persisted().remainingSecAtPause)
+    }
+
+    @Test
+    fun softReset_whilePaused_goesBackToSetOne_andKeepsTheSession() = runBlocking {
+        store.selectDuration(60)
+        store.setCounter(4)
+        val vm = newViewModel()
+        vm.startOrResume()
+        eventually { vm.uiState.value.isRunning }
+        vm.pause()
+        eventually { persisted().remainingSecAtPause != null }
+
+        vm.softReset()
+        eventually { persisted().remainingSecAtPause == null && persisted().counter == 0 }
+        assertEquals(TimerUiState(selectedDurationSec = 60, remainingSec = 60, counter = 0), vm.uiState.value)
+        assertTrue(persisted().isSessionActive(System.currentTimeMillis()))
+        assertNull(alarms.peekNextScheduledAlarm())
+    }
+
+    @Test
+    fun softReset_whileResting_doesNothing() = runBlocking {
+        store.setCounter(2)
+        val vm = newViewModel()
+        vm.startOrResume()
+        eventually { vm.uiState.value.isRunning }
+        vm.softReset()
+        idleMain()
+        assertEquals(2, persisted().counter)
+        assertNotNull(persisted().endTimeMillis)
     }
 
     @Test

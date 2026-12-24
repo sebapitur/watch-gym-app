@@ -98,13 +98,16 @@ class TimerStore(private val context: Context) {
         }
     }
 
-    /** Counter reset (the ↺ button). With no rest running or paused it also ends the session. */
-    suspend fun resetCounter() {
+    /**
+     * Soft reset (holding the countdown while no rest runs), for the next exercise: back to
+     * the selected duration and to set 1, without counting anything. Unlike [reset] the
+     * workout session goes on.
+     */
+    suspend fun softReset() {
         context.timerDataStore.edit { prefs ->
+            prefs.remove(END_TIME_MILLIS)
+            prefs.remove(REMAINING_SEC_AT_PAUSE)
             prefs[COUNTER] = 0
-            if (prefs[END_TIME_MILLIS] == null && prefs[REMAINING_SEC_AT_PAUSE] == null) {
-                prefs.remove(LAST_ACTIVITY_MILLIS)
-            }
         }
     }
 
@@ -132,7 +135,7 @@ class TimerStore(private val context: Context) {
     }
 
     /**
-     * The Reset button: stops the current rest, without counting it, goes back to set 1 and
+     * Quit (holding the top button): stops the current rest, without counting it, goes back to set 1 and
      * ends the workout session. The preset and the bell settings stay.
      */
     suspend fun reset() {
@@ -161,8 +164,9 @@ class TimerStore(private val context: Context) {
                 prefs.remove(END_TIME_MILLIS)
                 prefs.remove(REMAINING_SEC_AT_PAUSE)
                 // The deadline, not now: a finish handled much later (e.g. on reopening
-                // the next day) must not look like a workout in progress.
-                prefs[LAST_ACTIVITY_MILLIS] = activeEnd
+                // the next day) must not look like a workout in progress. Now when a rest is
+                // skipped before its deadline.
+                prefs[LAST_ACTIVITY_MILLIS] = minOf(activeEnd, System.currentTimeMillis())
                 finished = true
             }
         }
